@@ -1,0 +1,210 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ThemeColors } from "@envpilot/config";
+import { formatValueType, type Finding, type Fix, type Severity, type VariableReport } from "@envpilot/engine";
+import { displayWidth, padEnd, truncate, wrapText } from "./text";
+
+export interface Seg {
+  text: string;
+  color?: string;
+}
+
+export function severityColor(colors: ThemeColors, severity: Severity): string {
+  return severity === "error" ? colors.red : severity === "warning" ? colors.yellow : colors.cyan;
+}
+
+export function severityIcon(severity: Severity): string {
+  return severity === "error" ? "✖" : severity === "warning" ? "▲" : "●";
+}
+
+export function blankLine(): Seg[] {
+  return [];
+}
+
+/** Wraps text to `width` and appends the resulting lines to `out`. */
+export function pushWrapped(
+  out: Seg[][],
+  text: string,
+  width: number,
+  color?: string,
+  prefix = "",
+) {
+  const lines = wrapText(text, Math.max(4, width - displayWidth(prefix)));
+  lines.forEach((line, idx) => {
+    out.push([
+      {
+        text: idx === 0 ? `${prefix}${line}` : `${" ".repeat(displayWidth(prefix))}${line}`,
+        color,
+      },
+    ]);
+  });
+}
+
+function sectionTitle(label: string, width: number, color: string): Seg[] {
+  const lead = `─ ${label} `;
+  const remaining = Math.max(0, Math.floor(width) - displayWidth(lead));
+  return [{ text: `${lead}${"─".repeat(remaining)}`, color }];
+}
+
+function field(label: string, value: string, valueColor: string, colors: ThemeColors): Seg[] {
+  const labelWidth = 10;
+  return [
+    { text: padEnd(label, labelWidth), color: colors.dim },
+    { text: value, color: valueColor },
+  ];
+}
+
+function previewEdits(root: string, fix: Fix, width: number, colors: ThemeColors, out: Seg[][]) {
+  let content = "";
+  try {
+    content = readFileSync(join(root, fix.file), "utf8");
+  } catch {
+    // The file vanished between analysis and render; skip the preview.
+  }
+  const usable = Math.max(6, width - 3);
+  for (const edit of fix.edits) {
+    const removed = content.slice(edit.start, edit.end);
+    for (const line of removed.split("\n")) {
+      if (line.length === 0) continue;
+      wrapText(line, usable).forEach((part, i) => {
+        out.push([{ text: `${i === 0 ? "- " : "  "}${part}`, color: colors.red }]);
+      });
+    }
+    for (const line of edit.newText.split("\n")) {
+      if (line.length === 0) continue;
+      wrapText(line, usable).forEach((part, i) => {
+        out.push([{ text: `${i === 0 ? "+ " : "  "}${part}`, color: colors.green }]);
+      });
+    }
+  }
+}
+
+export function buildFindingDetail(
+  finding: Finding,
+  fix: Fix | undefined,
+  root: string,
+  width: number,
+  dialogActive: boolean,
+  colors: ThemeColors,
+): Seg[][] {
+  const out: Seg[][] = [];
+  const accent = severityColor(colors, finding.severity);
+  out.push([
+    { text: `${severityIcon(finding.severity)} `, color: accent },
+    { text: finding.severity.toUpperCase(), color: accent },
+    { text: `  ${finding.rule}`, color: colors.blue },
+  ]);
+  out.push(blankLine());
+  pushWrapped(out, finding.message, width, colors.text);
+  out.push(blankLine());
+  if (finding.variable) {
+    out.push(field("Variable", finding.variable, colors.cyan, colors));
+  }
+  const location = finding.file
+    ? `${finding.file}${finding.line !== undefined ? `:${finding.line}` : ""}${finding.column !== undefined ? `:${finding.column}` : ""}`
+    : "project";
+  out.push(field("Location", truncate(location, Math.max(8, width - 10)), colors.text, colors));
+  if (finding.source) {
+    out.push(field("Source", finding.source, colors.dim, colors));
+  }
+  if (finding.hint) {
+    out.push(blankLine());
+    pushWrapped(out, finding.hint, width, colors.dim, "↳ ");
+  }
+  if (fix) {
+    out.push(blankLine());
+    out.push(sectionTitle(`Fix · ${fix.safety}`, width, fix.safety === "safe" ? colors.green : colors.yellow));
+    pushWrapped(out, fix.title, width, colors.text);
+    out.push(blankLine());
+    previewEdits(root, fix, width, colors, out);
+    if (dialogActive) {
+      out.push(blankLine());
+      out.push([{ text: "Apply this fix?", color: colors.yellow }]);
+    }
+  }
+  return out;
+}
+
+export function buildVariableDetail(
+  variable: VariableReport,
+  findings: Finding[],
+  width: number,
+  colors: ThemeColors,
+): Seg[][] {
+  const out: Seg[][] = [];
+  out.push([{ text: variable.name, color: colors.cyan }]);
+  out.push([
+    { text: `Type: ${formatValueType(variable.valueType)}`, color: colors.text },
+    ...(variable.typeSource ? [{ text: ` (${variable.typeSource})`, color: colors.dim }] : []),
+  ]);
+  out.push(blankLine());
+
+  const p = variable.presence;
+  const presence: Array<[string, boolean]> = [
+    ["example", p.example],
+    ["local", p.local],
+    ["CI", p.ci],
+    ["compose", p.compose],
+    ["code", p.code],
+  ];
+  const presenceLine: Seg[] = [{ text: "Presence: ", color: colors.dim }];
+  presence.forEach(([label, present], index) => {
+    presenceLine.push({ text: `${label} `, color: colors.dim });
+    presenceLine.push({
+      text: `${present ? "●" : "·"}${index < presence.length - 1 ? "  " : ""}`,
+      color: present ? colors.green : colors.faint,
+    });
+  });
+  out.push(presenceLine);
+  out.push(blankLine());
+
+  out.push([{ text: `Declarations (${variable.occurrences.length})`, color: colors.dim }]);
+  if (variable.occurrences.length === 0) {
+    out.push([{ text: "  none", color: colors.faint }]);
+  }
+  for (const occ of variable.occurrences) {
+    let valueText: string;
+    if (occ.valueState === "reference") valueText = "(reference)";
+    else if (occ.valueState === "unset") valueText = "(unset)";
+    else if (!occ.value) valueText = "(empty)";
+    else valueText = occ.value;
+    const scope = `[${occ.source}${occ.service ? `:${occ.service}` : ""}]`;
+    out.push([
+      { text: `  ${occ.file}:${occ.line} `, color: colors.text },
+      { text: `${scope} `, color: colors.dim },
+      { text: truncate(valueText, Math.max(6, width - 26)), color: occ.secret ? colors.magenta : colors.dim },
+    ]);
+  }
+  out.push(blankLine());
+
+  out.push([{ text: `Code reads (${variable.reads.length})`, color: colors.dim }]);
+  if (variable.reads.length === 0) {
+    out.push([{ text: "  none", color: colors.faint }]);
+  }
+  const maxReads = 8;
+  for (const read of variable.reads.slice(0, maxReads)) {
+    out.push([
+      { text: `  ${read.file}:${read.line}:${read.column} `, color: colors.text },
+      { text: `(${read.source})`, color: colors.dim },
+    ]);
+  }
+  if (variable.reads.length > maxReads) {
+    out.push([{ text: `  … ${variable.reads.length - maxReads} more`, color: colors.faint }]);
+  }
+
+  const related = findings.filter((f) => f.variable === variable.name);
+  if (related.length > 0) {
+    out.push(blankLine());
+    out.push([{ text: `Findings (${related.length})`, color: colors.dim }]);
+    for (const f of related.slice(0, 6)) {
+      out.push([
+        { text: `  ${severityIcon(f.severity)} `, color: severityColor(colors, f.severity) },
+        { text: f.rule, color: colors.text },
+      ]);
+    }
+    if (related.length > 6) {
+      out.push([{ text: `  … ${related.length - 6} more`, color: colors.faint }]);
+    }
+  }
+  return out;
+}
