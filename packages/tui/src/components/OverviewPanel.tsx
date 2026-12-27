@@ -1,7 +1,9 @@
 import type { ThemeColors } from "@envpilot/config";
 import type { Severity } from "@envpilot/engine";
+import { columnWidths } from "../lib/layout";
 import { padEnd, pluralize, truncate } from "../lib/text";
 import type { OverviewModel, Pane } from "../lib/views";
+import { gridBorderChars } from "./grid";
 import type { BorderStyle, Fill } from "./types";
 
 function bar(count: number, max: number, width = 14): string {
@@ -60,9 +62,10 @@ export function OverviewPanel(props: {
   const avail = Math.max(20, height);
   const rowA = Math.max(10, Math.min(avail - 10, Math.floor(avail * 0.5)));
   const rowB = Math.max(10, avail - rowA);
-  const leftW = Math.floor(width * 0.58);
-  const rightW = Math.max(20, width - leftW);
-  const leftInner = Math.max(14, leftW - 2);
+  const { leftW, rightW } = columnWidths(width);
+  // Left-column panes omit their right border; right-column panes own the shared
+  // divider as their left border (single-line grid instead of double borders).
+  const leftInner = Math.max(14, leftW - 1);
   const rightInner = Math.max(14, rightW - 2);
   const contentWLeft = Math.max(8, leftInner - 1);
   const contentWRight = Math.max(8, rightInner - 1);
@@ -149,7 +152,8 @@ export function OverviewPanel(props: {
           width={leftW}
           height={rowA}
           flexDirection="column"
-          border={["top", "left", "right"]}
+          border={["top", "left"]}
+          customBorderChars={gridBorderChars(border, { topLeft: "├" })}
           borderStyle={border}
           borderColor={paneBorder("variables")}
           title={paneTitle(1, "Variables", model.variables.length, active === "variables")}
@@ -218,6 +222,7 @@ export function OverviewPanel(props: {
             height={filesHeight}
             flexDirection="column"
             border={["top", "left", "right"]}
+            customBorderChars={gridBorderChars(border, { topLeft: "┼", topRight: "┤" })}
             borderStyle={border}
             borderColor={paneBorder("files")}
             title={paneTitle(2, "Files", model.files.length, active === "files")}
@@ -267,6 +272,7 @@ export function OverviewPanel(props: {
             height={coverageHeight}
             flexDirection="column"
             border={["top", "left", "right"]}
+            customBorderChars={gridBorderChars(border, { topLeft: "├", topRight: "┤" })}
             borderStyle={border}
             borderColor={paneBorder("coverage")}
             title={paneTitle(3, "Source coverage", null, active === "coverage")}
@@ -323,7 +329,8 @@ export function OverviewPanel(props: {
           width={leftW}
           height={rowB}
           flexDirection="column"
-          border
+          border={["top", "left", "bottom"]}
+          customBorderChars={gridBorderChars(border, { topLeft: "├" })}
           borderStyle={border}
           borderColor={paneBorder("findings")}
           title={paneTitle(4, "Findings", model.findings.length, active === "findings")}
@@ -385,6 +392,11 @@ export function OverviewPanel(props: {
           height={rowB}
           flexDirection="column"
           border
+          customBorderChars={gridBorderChars(border, {
+            topLeft: "┼",
+            topRight: "┤",
+            bottomLeft: "┴",
+          })}
           borderStyle={border}
           borderColor={paneBorder("rules")}
           title={paneTitle(5, "Rules", model.rules.length, active === "rules")}

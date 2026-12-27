@@ -171,11 +171,13 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   palette), `use-keyboard` (key handling), `use-notice` (status notices).
   `src/components/` renders chrome and overlays (`TopChrome`, `FooterBar`,
   `OverviewPanel`, `DetailsPanel`, `PalettePanel`, `SettingsPanel`, `BulkFixPanel`,
-  `HelpPanel`, `ScreenStates`). `src/lib/views/` has pure view models
+  `HelpPanel`, `ScreenStates`; `components/grid.ts` supplies shared border
+  characters). `src/lib/views/` has pure view models
   (`findings`, `variables`, `files`, `rules`, `overview`, `query`, `sorting`,
-  `types`); `src/lib/detail/` builds detail-pane lines; `src/lib/editor.ts` builds
-  `$EDITOR` commands; `src/lib/rules.ts` resolves rule metadata for the palette's
-  rule-help command; `src/lib/text.ts` has
+  `types`); `src/lib/detail/` builds detail-pane lines; `src/lib/layout.ts` holds
+  the shared 51/49 column split; `src/lib/editor.ts` builds `$EDITOR` commands;
+  `src/lib/rules.ts` resolves rule metadata for the palette's rule-help command;
+  `src/lib/text.ts` has
   display-width aware `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use them,
   not `.length`, for layout math). `index.tsx` owns renderer/client lifecycle;
   `lib/args.ts` parses `--theme`, `--[no-]background`, `--border`, `--config`, `--help`.
@@ -215,31 +217,35 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   palette (`Rule help for selection`, no key hint) and opens as a regular
   `DetailsPanel` titled `Rule help · <rule>`, never as a separate context popup.
   Keep the footer, help overlay and palette commands in sync.
-- Chrome is full-bleed and densely tiled with **single-line shared separators**:
-  panes are flush with the terminal edges and have no gap rows/columns. Upper panes
-  (Filter/Status, Variables, Files, Coverage) omit their bottom border, so the next
-  pane's top border is the only horizontal separator between stacked sections; the
-  top row is therefore 2 rows tall (border + content). Bottom-row panes keep their
-  outer bottom border. Every dashboard pane uses the same horizontal inset: 1 cell
-  after the left border and 0 cells before the right border (overlays such as
+- Chrome is full-bleed and rendered as a **single-line shared grid**: the top
+  `Filter`/`Status` row is 2 rows tall (top border + content), and the grid below
+  uses `lib/layout.ts` `columnWidths(width)` (51% left / 49% right) for both rows.
+  Left-column panes omit their right border; right-column panes own the shared
+  divider as their left border. Upper panes (`Filter`/`Status`, `Variables`,
+  `Files`, `Coverage`) omit their bottom border so the next pane's top border is
+  the only horizontal separator; bottom-row panes (`Findings`, `Rules`) keep the
+  outer bottom border. `components/grid.ts` supplies junction characters
+  (`┬ ├ ┼ ┤ ┴`) so the result is one continuous grid (no double borders or nested
+  panes). Every dashboard pane uses the same horizontal inset: 1 cell after the
+  left border and 0 cells before the right border (overlays such as
   `HelpPanel`/`DetailsPanel` keep 1-cell inner padding on both sides). Top panes get
   the inset from `paddingLeft={1}`, focusable overview panes from a 1-cell selection
   marker/header/empty-state prefix (`▸` or space; no extra padding), and coverage
-  from one leading space. The two top panes are
-  `Filter` (active search/kind/file/rule filters plus the focused pane's sort and
-  visible count, growing 44–56% of the width to fit; search turns it into the
-  active input with title `Filter · search`)
-  and `Status · <path>` (live indicator + error/warning/info counters, notices, or
-  search hint/match counts). There is no separate header bar, summary bar, tabs
-  row, Search window or view label. The grid splits height 50/50 between the top
-  and bottom rows, with the left column at 58% width; Source coverage stays compact
-  (2 columns, at most 4 content rows) so Files gets the rest of the right column.
-  Overlays replace the old detail screens: `DetailsPanel` (finding/variable details,
-  fix confirmation, palette rule help), `HelpPanel`, `PalettePanel`, `SettingsPanel`,
-  `BulkFixPanel`. The footer shows brand on the left, key hints **centered** in a
-  horizontal flex row (equal side widths when space allows, natural widths +
-  truncation on narrow terminals) and the `theme · border · bg` status on the right;
-  the same centering applies in overlays where the status is hidden.
+  from one leading space. The two top panes are `Filter` (fixed to the left column
+  width; active search/kind/file/rule filters plus the focused pane's sort and
+  visible count; search turns it into the active input with title `Filter · search`)
+  and `Status · <path>` (right column width; live indicator + error/warning/info
+  counters, notices, or search match counts `Matches: N findings, N files, N
+  variables, N rules`). There is no separate header bar, summary bar, tabs row,
+  Search window or view label. The grid splits height 50/50 between the top and
+  bottom rows; Source coverage stays compact (2 columns, at most 4 content rows) so
+  Files gets the rest of the right column. Overlays replace the old detail screens:
+  `DetailsPanel` (finding/variable details, fix confirmation, palette rule help),
+  `HelpPanel`, `PalettePanel`, `SettingsPanel`, `BulkFixPanel`. The footer shows
+  brand on the left, key hints **centered** in a horizontal flex row (equal side
+  widths when space allows, natural widths + truncation on narrow terminals) and
+  the `theme · border · bg` status on the right; the same centering applies in
+  overlays where the status is hidden.
 - Theme/background/border switches outside Settings are session-only; persistence is
   the config file.
 - Minimum supported grid is 64 × 24 cells; below that the TUI shows a polite
