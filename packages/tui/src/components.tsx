@@ -17,82 +17,6 @@ export interface Notice {
   tone: "info" | "success" | "warning" | "error";
 }
 
-function toneColor(colors: ThemeColors, tone: Notice["tone"]): string {
-  switch (tone) {
-    case "success":
-      return colors.green;
-    case "warning":
-      return colors.yellow;
-    case "error":
-      return colors.red;
-    default:
-      return colors.cyan;
-  }
-}
-
-export function TopBar(props: {
-  colors: ThemeColors;
-  fill: Fill;
-  root: string;
-  version: string;
-  watching: boolean;
-  width: number;
-}) {
-  const { colors: C, fill, root, version, watching, width } = props;
-  const pathWidth = Math.max(8, width - 36);
-  return (
-    <box height={1} flexDirection="row" backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
-      <text wrapMode="none" truncate fg={C.text}>
-        <span fg={C.cyan}>◆ EnvPilot</span>
-        <span fg={C.dim}>{"  "}v{version}{"  "}</span>
-        <span fg={C.dim}>{truncate(root, pathWidth)}</span>
-      </text>
-      <box flexGrow={1} />
-      <text wrapMode="none" fg={watching ? C.green : C.faint}>
-        {watching ? "● live" : "○ watch off"}
-      </text>
-    </box>
-  );
-}
-
-export function SummaryBar(props: {
-  colors: ThemeColors;
-  fill: Fill;
-  summary: Summary;
-  notice: Notice | null;
-  width: number;
-}) {
-  const { colors: C, fill, summary, notice, width } = props;
-  const stats = `${pluralize(summary.variables, "variable")} · ${pluralize(summary.files, "file")} · ${pluralize(summary.fixes, "fix", "fixes")}`;
-  return (
-    <box height={1} flexDirection="row" backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
-      <box flexGrow={1} flexShrink={1} height={1}>
-        <text wrapMode="none" truncate fg={C.text}>
-          <span fg={summary.errors > 0 ? C.red : C.dim}>✖ {pluralize(summary.errors, "error")}</span>
-          <span fg={C.faint}>{"   "}</span>
-          <span fg={summary.warnings > 0 ? C.yellow : C.dim}>▲ {pluralize(summary.warnings, "warning")}</span>
-          <span fg={C.faint}>{"   "}</span>
-          <span fg={summary.infos > 0 ? C.cyan : C.dim}>● {pluralize(summary.infos, "info")}</span>
-          <span fg={C.faint}>{"   "}</span>
-          <span fg={C.dim}>{stats}</span>
-        </text>
-      </box>
-      {notice
-        ? (() => {
-            const text = truncate(notice.text, Math.max(10, Math.floor(width * 0.55)));
-            return (
-              <box width={displayWidth(text)} flexShrink={0} height={1}>
-                <text wrapMode="none" fg={toneColor(C, notice.tone)}>
-                  {text}
-                </text>
-              </box>
-            );
-          })()
-        : null}
-    </box>
-  );
-}
-
 export interface KeyHint {
   key: string;
   label: string;
@@ -101,34 +25,35 @@ export interface KeyHint {
 export function FooterBar(props: {
   colors: ThemeColors;
   fill: Fill;
+  brand: string;
   hints: KeyHint[];
   status: string;
-  notice?: Notice | null;
 }) {
-  const { colors: C, fill, hints, status, notice } = props;
+  const { colors: C, fill, brand, hints, status } = props;
   return (
     <box height={1} flexDirection="row" backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
-      <box flexGrow={1} flexShrink={1} height={1}>
-        {notice ? (
-          <text wrapMode="none" truncate fg={toneColor(C, notice.tone)}>
-            {notice.text}
-          </text>
-        ) : (
-          <text wrapMode="none" truncate fg={C.dim}>
-            {hints.map((hint, i) => (
-              <span key={`${hint.key}:${i}`}>
-                {i > 0 ? <span fg={C.faint}>{"  "}</span> : null}
-                <span fg={C.cyan}>{hint.key}</span>
-                <span fg={C.dim}> {hint.label}</span>
-              </span>
-            ))}
-          </text>
-        )}
+      <box flexShrink={0} height={1}>
+        <text wrapMode="none" fg={C.cyan}>
+          {brand}
+        </text>
+      </box>
+      <box flexGrow={1} flexShrink={1} height={1} paddingLeft={1}>
+        <text wrapMode="none" truncate fg={C.dim}>
+          {hints.map((hint, i) => (
+            <span key={`${hint.key}:${i}`}>
+              {i > 0 ? <span fg={C.faint}>{"  "}</span> : null}
+              <span fg={C.cyan}>{hint.key}</span>
+              <span fg={C.dim}> {hint.label}</span>
+            </span>
+          ))}
+        </text>
       </box>
       {status.length > 0 ? (
-        <text wrapMode="none" fg={C.faint}>
-          {status}
-        </text>
+        <box flexShrink={0} height={1} paddingLeft={1}>
+          <text wrapMode="none" fg={C.faint}>
+            {status}
+          </text>
+        </box>
       ) : null}
     </box>
   );
@@ -250,39 +175,6 @@ import type { OverviewModel, View } from "./lib/views";
 import { VIEW_LABELS } from "./lib/views";
 import { wrapText } from "./lib/text";
 
-export function TabsBar(props: {
-  colors: ThemeColors;
-  fill: Fill;
-  active: View;
-  items: Array<{ id: View; label?: string; count?: number }>;
-  right?: string;
-}) {
-  const { colors: C, fill, active, items, right } = props;
-  return (
-    <box height={1} flexDirection="row" backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
-      <box flexGrow={1} flexShrink={1} height={1}>
-        <text wrapMode="none" truncate fg={C.dim}>
-          {items.map((item, i) => (
-            <span key={item.id}>
-              {i > 0 ? <span fg={C.faint}>{"   "}</span> : null}
-              <span fg={item.id === active ? C.cyan : C.dim}>
-                {item.id === active ? "● " : "  "}
-                {item.label ?? VIEW_LABELS[item.id]}
-              </span>
-              {item.count !== undefined ? <span fg={C.faint}> {item.count}</span> : null}
-            </span>
-          ))}
-        </text>
-      </box>
-      {right && right.length > 0 ? (
-        <text wrapMode="none" fg={C.dim}>
-          {right}
-        </text>
-      ) : null}
-    </box>
-  );
-}
-
 function bar(count: number, max: number, width = 14): string {
   if (max <= 0) return "░".repeat(width);
   const filled = Math.min(width, Math.max(count > 0 ? 1 : 0, Math.round((count / max) * width)));
@@ -310,8 +202,9 @@ export function SearchPanel(props: {
   height: number;
   width: number;
   search: OverviewSearch;
+  title?: string;
 }) {
-  const { colors: C, fill, border, height, width, search } = props;
+  const { colors: C, fill, border, height, width, search, title = " Search " } = props;
   const { query, active, counts } = search;
   const contentRows = Math.max(1, height - 2);
   const hasQuery = query.trim().length > 0;
@@ -326,7 +219,7 @@ export function SearchPanel(props: {
       border
       borderStyle={border}
       borderColor={active ? C.borderFocus : C.border}
-      title=" Search "
+      title={title}
       titleColor={active ? C.cyan : C.dim}
       backgroundColor={fill(C.panel)}
       paddingLeft={1}
@@ -464,7 +357,7 @@ export function OverviewPanel(props: {
           border
           borderStyle={border}
           borderColor={C.border}
-          title={` Findings (${model.findings.length}) `}
+          title={` 1: [Findings] · ${model.findings.length} `}
           titleColor={C.dim}
           backgroundColor={fill(C.panel)}
           paddingLeft={1}
@@ -525,7 +418,7 @@ export function OverviewPanel(props: {
           border
           borderStyle={border}
           borderColor={C.border}
-          title={` Files (${model.files.length}) `}
+          title={` 2: [Files] · ${model.files.length} `}
           titleColor={C.dim}
           backgroundColor={fill(C.panel)}
           paddingLeft={1}
@@ -573,7 +466,7 @@ export function OverviewPanel(props: {
           border
           borderStyle={border}
           borderColor={C.border}
-          title={` Variables (${model.variables.length}) `}
+          title={` 3: [Variables] · ${model.variables.length} `}
           titleColor={C.dim}
           backgroundColor={fill(C.panel)}
           paddingLeft={1}
@@ -638,7 +531,7 @@ export function OverviewPanel(props: {
           border
           borderStyle={border}
           borderColor={C.border}
-          title={` Rules (${model.rules.length}) `}
+          title={` 4: [Rules] · ${model.rules.length} `}
           titleColor={C.dim}
           backgroundColor={fill(C.panel)}
           paddingLeft={1}
@@ -689,6 +582,7 @@ export function OverviewPanel(props: {
           height={bottomHeight}
           width={leftWidth}
           search={search}
+          title=" 5: [Search] "
         />
 
         <box width={gap} height={bottomHeight} backgroundColor={fill(C.bg)} />
@@ -700,7 +594,7 @@ export function OverviewPanel(props: {
           border
           borderStyle={border}
           borderColor={C.border}
-          title=" Source coverage "
+          title=" 6: [Source coverage] "
           titleColor={C.dim}
           backgroundColor={fill(C.panel)}
           paddingLeft={1}

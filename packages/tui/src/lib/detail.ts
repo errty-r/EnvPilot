@@ -49,7 +49,7 @@ export function pushWrapped(
 }
 
 function sectionTitle(label: string, width: number, color: string): Seg[] {
-  const lead = `─ ${label} `;
+  const lead = `── ${label} `;
   const remaining = Math.max(0, Math.floor(width) - displayWidth(lead));
   return [{ text: `${lead}${"─".repeat(remaining)}`, color }];
 }
@@ -105,6 +105,7 @@ export function buildFindingDetail(
   out.push(blankLine());
   pushWrapped(out, finding.message, width, colors.text);
   out.push(blankLine());
+  out.push(sectionTitle("Context", width, colors.border));
   if (finding.variable) {
     out.push(field("Variable", finding.variable, colors.cyan, colors));
   }
@@ -141,11 +142,12 @@ export function buildVariableDetail(
 ): Seg[][] {
   const out: Seg[][] = [];
   out.push([{ text: variable.name, color: colors.cyan }]);
-  out.push([
-    { text: `Type: ${formatValueType(variable.valueType)}`, color: colors.text },
-    ...(variable.typeSource ? [{ text: ` (${variable.typeSource})`, color: colors.dim }] : []),
-  ]);
+  out.push(field("Type", formatValueType(variable.valueType), colors.text, colors));
+  if (variable.typeSource) {
+    out.push(field("Source", variable.typeSource, colors.dim, colors));
+  }
   out.push(blankLine());
+  out.push(sectionTitle("Presence", width, colors.border));
 
   const p = variable.presence;
   const presence: Array<[string, boolean]> = [
@@ -155,7 +157,7 @@ export function buildVariableDetail(
     ["compose", p.compose],
     ["code", p.code],
   ];
-  const presenceLine: Seg[] = [{ text: "Presence: ", color: colors.dim }];
+  const presenceLine: Seg[] = [{ text: "  ", color: colors.dim }];
   presence.forEach(([label, present], index) => {
     presenceLine.push({ text: `${label} `, color: colors.dim });
     presenceLine.push({
@@ -166,7 +168,7 @@ export function buildVariableDetail(
   out.push(presenceLine);
   out.push(blankLine());
 
-  out.push([{ text: `Declarations (${variable.occurrences.length})`, color: colors.dim }]);
+  out.push(sectionTitle(`Declarations (${variable.occurrences.length})`, width, colors.border));
   if (variable.occurrences.length === 0) {
     out.push([{ text: "  none", color: colors.faint }]);
   }
@@ -185,7 +187,7 @@ export function buildVariableDetail(
   }
   out.push(blankLine());
 
-  out.push([{ text: `Code reads (${variable.reads.length})`, color: colors.dim }]);
+  out.push(sectionTitle(`Code reads (${variable.reads.length})`, width, colors.border));
   if (variable.reads.length === 0) {
     out.push([{ text: "  none", color: colors.faint }]);
   }
@@ -203,7 +205,7 @@ export function buildVariableDetail(
   const related = findings.filter((f) => f.variable === variable.name);
   if (related.length > 0) {
     out.push(blankLine());
-    out.push([{ text: `Findings (${related.length})`, color: colors.dim }]);
+    out.push(sectionTitle(`Findings (${related.length})`, width, colors.border));
     for (const f of related.slice(0, 6)) {
       out.push([
         { text: `  ${severityIcon(f.severity)} `, color: severityColor(colors, f.severity) },
@@ -226,6 +228,7 @@ export function buildFileDetail(
   const out: Seg[][] = [];
   out.push([{ text: item.path, color: colors.cyan }]);
   out.push(blankLine());
+  out.push(sectionTitle("File", width, colors.border));
   if (item.kind) {
     out.push(field("Kind", item.kind, colors.text, colors));
   }
@@ -252,7 +255,7 @@ export function buildFileDetail(
         severityRankOf(a.severity) - severityRankOf(b.severity) || (a.line ?? 0) - (b.line ?? 0),
     );
   out.push(blankLine());
-  out.push([{ text: `Findings (${fileFindings.length})`, color: colors.dim }]);
+  out.push(sectionTitle(`Findings (${fileFindings.length})`, width, colors.border));
   if (fileFindings.length === 0) {
     out.push([{ text: "  none", color: colors.faint }]);
   }

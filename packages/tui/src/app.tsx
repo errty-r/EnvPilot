@@ -35,8 +35,6 @@ import {
   RuleHelpPanel,
   SearchPanel,
   SettingsPanel,
-  TabsBar,
-  TopBar,
   borderStyleFor,
   listColumnHeader,
   type KeyHint,
@@ -55,6 +53,7 @@ import { buildEditorCommand } from "./lib/editor";
 import { padEnd, pluralize, truncate, wrapText } from "./lib/text";
 import {
   VIEWS,
+  VIEW_LABELS,
   buildFileItems,
   buildOverview,
   buildRuleItems,
@@ -978,19 +977,33 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   const filePathWidth = Math.max(10, leftInner - 10);
   const ruleIdWidth = Math.max(12, leftInner - 11);
 
-  // ---- active filters summary ----------------------------------------------
-  const filterParts: string[] = [];
-  if (filter !== "all") filterParts.push(`severity:${filter}`);
-  if (fileFilter) filterParts.push(`file:${fileFilter}`);
-  if (ruleFilter) filterParts.push(`rule:${ruleFilter}`);
-  if (effectiveSearch) filterParts.push(`search:"${effectiveSearch}"`);
-  if (view !== "overview" && sorts[view] !== defaultSortMode(view)) {
-    filterParts.push(`sort:${sorts[view]}`);
-  }
-  const tabsRight = filterParts.length
-    ? truncate(filterParts.join(" · "), Math.max(10, Math.floor(width * 0.42)))
-    : "";
-  const tabItems: Array<{ id: View; count?: number }> = VIEWS.map((id) => ({ id }));
+  // ---- top chrome data: Filter + Status panes -----------------------------
+  const topAvail = Math.max(1, width - 2 - 1);
+  const filterPaneWidth = Math.max(30, Math.floor(topAvail * 0.48));
+  const statusPaneWidth = Math.max(24, topAvail - filterPaneWidth);
+  const activeFilterSegs: Array<{ label: string; value: string; color: string }> = [];
+  if (effectiveSearch) activeFilterSegs.push({ label: "Search: ", value: `"${effectiveSearch}"`, color: C.cyan });
+  if (filter !== "all") activeFilterSegs.push({ label: "Kind: ", value: filter, color: C.yellow });
+  if (fileFilter) activeFilterSegs.push({ label: "File: ", value: fileFilter, color: C.cyan });
+  if (ruleFilter) activeFilterSegs.push({ label: "Rule: ", value: ruleFilter, color: C.blue });
+  const visibleSeg = {
+    label: "Visible: ",
+    value: view === "overview" ? "all" : String(listLength),
+    color: C.text,
+  };
+  // When a filter is active show the filters (plus Visible); otherwise Sort + Visible.
+  const filterSegs: Array<{ label: string; value: string; color: string }> =
+    activeFilterSegs.length > 0
+      ? [...activeFilterSegs, visibleSeg]
+      : [
+          {
+            label: "Sort: ",
+            value: view === "overview" ? "—" : sorts[view] ?? "severity",
+            color: view === "overview" ? C.faint : C.text,
+          },
+          visibleSeg,
+        ];
+
 
   // ---- list rows ------------------------------------------------------------
   const listRows: ReactNode[] = [];
@@ -1172,21 +1185,13 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   // ---- titles, notices, footer ---------------------------------------------
   const leftTitle =
     view === "findings"
-      ? ` Findings · ${shownFindings.length}${filter !== "all" ? ` · ${filter}` : ""} `
+      ? ` 1: [Findings] · ${shownFindings.length}${filter !== "all" ? ` · ${filter}` : ""} `
       : view === "files"
-        ? ` Files · ${fileItems.length} `
+        ? ` 1: [Files] · ${fileItems.length} `
         : view === "variables"
-          ? ` Variables · ${shownVariables.length} `
-          : ` Rules · ${ruleItems.length} `;
-  const rightTitle = dialogOpen
-    ? " Confirm fix "
-    : view === "findings"
-      ? " Finding "
-      : view === "files"
-        ? " File "
-        : view === "variables"
-          ? " Variable "
-          : " Rule ";
+          ? ` 1: [Variables] · ${shownVariables.length} `
+          : ` 1: [Rules] · ${ruleItems.length} `;
+  const rightTitle = dialogOpen ? " 2: [Details] · Confirm fix " : " 2: [Details] ";
 
   let hints: KeyHint[];
   let status = `${resolvedTheme.name} · ${border} · bg ${background ? "on" : "off"}`;
@@ -1230,20 +1235,22 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     hints = [
       { key: "↑↓", label: "move" },
       { key: "Tab", label: "view" },
-      { key: "Enter", label: "open" },
       { key: ":", label: "commands" },
       { key: "?", label: "help" },
       { key: "q", label: "quit" },
     ];
   }
 
-  // Temporary notices live in the footer (left side) instead of a crowded top bar.
-  let footerNotice: Notice | null = null;
+  // Temporary notices are shown in the Status pane; stats return right after.
+  let topNotice: Notice | null = null;
   if (overlay?.kind === "fix" || overlay?.kind === "bulk") {
-    if (overlay.error) footerNotice = { text: `error: ${overlay.error}`, tone: "error" };
-  } else if (!overlay && !searchOpen) {
-    footerNotice = notice;
+    if (overlay.error) topNotice = { text: `error: ${overlay.error}`, tone: "error" };
+  } else if (!overlay) {
+    topNotice = notice;
   }
+  const toneFg = (tone: Notice["tone"]) =>
+    tone === "success" ? C.green : tone === "warning" ? C.yellow : tone === "error" ? C.red : C.cyan;
+  const statusPaneTitle = ` Status · ${truncate(root, Math.max(6, statusPaneWidth - 18))} `;
 
   const fullOverlay =
     overlay && overlay.kind !== "fix" && overlay.kind !== "bulk" ? overlay : null;
@@ -1365,15 +1372,72 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
 
   return (
     <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
-      <TopBar
-        colors={C}
-        fill={fill}
-        root={root}
-        version={result.engineVersion}
-        watching={watching}
-        width={width}
-      />
-      <TabsBar colors={C} fill={fill} active={view} items={tabItems} right={tabsRight} />
+      {/* Top chrome: two compact bordered panes, like a status/filter bar */}
+      <box
+        flexDirection="row"
+        height={3}
+        paddingLeft={1}
+        paddingRight={1}
+        backgroundColor={fill(C.bg)}
+      >
+        <box
+          width={filterPaneWidth}
+          height={3}
+          border
+          borderStyle={borderMode}
+          borderColor={C.border}
+          title={` Filter · ${VIEW_LABELS[view]} `}
+          titleColor={C.dim}
+          backgroundColor={fill(C.panel)}
+          paddingLeft={1}
+          paddingRight={1}
+        >
+          <text wrapMode="none" truncate fg={C.text}>
+            {filterSegs.map((segment, index) => (
+              <span key={`${segment.label}:${index}`}>
+                {index > 0 ? <span fg={C.faint}>{"  "}</span> : null}
+                <span fg={C.dim}>{segment.label}</span>
+                <span fg={segment.color}>{segment.value}</span>
+              </span>
+            ))}
+          </text>
+        </box>
+        <box width={1} />
+        <box
+          width={statusPaneWidth}
+          height={3}
+          border
+          borderStyle={borderMode}
+          borderColor={C.border}
+          title={statusPaneTitle}
+          titleColor={C.dim}
+          backgroundColor={fill(C.panel)}
+          paddingLeft={1}
+          paddingRight={1}
+        >
+          {topNotice ? (
+            <text wrapMode="none" truncate fg={toneFg(topNotice.tone)}>
+              {topNotice.text}
+            </text>
+          ) : (
+            <text wrapMode="none" truncate fg={C.text}>
+              <span fg={watching ? C.green : C.faint}>{watching ? "● live" : "○ watch off"}</span>
+              <span fg={C.faint}>{"  "}</span>
+              <span fg={result.summary.errors > 0 ? C.red : C.dim}>
+                ✖ {pluralize(result.summary.errors, "error")}
+              </span>
+              <span fg={C.faint}>{"  "}</span>
+              <span fg={result.summary.warnings > 0 ? C.yellow : C.dim}>
+                ▲ {pluralize(result.summary.warnings, "warning")}
+              </span>
+              <span fg={C.faint}>{"  "}</span>
+              <span fg={result.summary.infos > 0 ? C.cyan : C.dim}>
+                ● {pluralize(result.summary.infos, "info")}
+              </span>
+            </text>
+          )}
+        </box>
+      </box>
       <box height={1} backgroundColor={fill(C.bg)} />
 
       {fullOverlay ? (
@@ -1382,7 +1446,6 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           height={mainHeight}
           paddingLeft={1}
           paddingRight={1}
-          marginBottom={1}
           backgroundColor={fill(C.bg)}
         >
           {fullOverlay.kind === "help" ? (
@@ -1431,7 +1494,6 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           height={mainHeight}
           paddingLeft={1}
           paddingRight={1}
-          marginBottom={1}
           backgroundColor={fill(C.bg)}
         >
           <BulkFixPanel
@@ -1450,7 +1512,6 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           height={mainHeight}
           paddingLeft={1}
           paddingRight={1}
-          marginBottom={1}
           backgroundColor={fill(C.bg)}
         >
           <OverviewPanel
@@ -1469,7 +1530,6 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           height={mainHeight}
           paddingLeft={1}
           paddingRight={1}
-          marginBottom={1}
           backgroundColor={fill(C.bg)}
         >
           <SearchPanel
@@ -1489,14 +1549,19 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           height={mainHeight}
           paddingLeft={1}
           paddingRight={1}
-          marginBottom={1}
           backgroundColor={fill(C.bg)}
         >
           {splitRow}
         </box>
       )}
 
-      <FooterBar colors={C} fill={fill} hints={hints} status={status} notice={footerNotice} />
+      <FooterBar
+        colors={C}
+        fill={fill}
+        brand={`◆ EnvPilot v${result.engineVersion}`}
+        hints={hints}
+        status={status}
+      />
     </box>
   );
 }

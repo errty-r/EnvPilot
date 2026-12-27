@@ -277,7 +277,7 @@ async function waitForText(setup: Setup, text: string): Promise<string> {
 
 async function goToFindings(setup: Setup): Promise<string> {
   setup.mockInput.pressKey("2");
-  return waitForText(setup, "Findings · 2");
+  return waitForText(setup, "[Findings] · 2");
 }
 
 describe("EnvPilot TUI shell", () => {
@@ -286,20 +286,22 @@ describe("EnvPilot TUI shell", () => {
     const frame = await waitForText(setup, "Source coverage");
     expect(frame).toContain("◆ EnvPilot");
     expect(frame).toContain("v0.1.0");
-    expect(frame).toContain("Overview");
-    // Tabs are clean: no counters crowded into the top bar.
-    expect(frame).not.toContain("Findings 2");
-    expect(frame).not.toContain("Variables 3");
+    // New chrome: two bordered panes for Filter and Status replace the old bars.
+    expect(frame).toContain("╭─ Filter · Overview ─");
+    expect(frame).toContain("╭─ Status · ");
+    expect(frame).toContain("Sort: —");
+    expect(frame).toContain("Visible: all");
+    expect(frame).toContain("● live");
     expect(frame).toContain("1 error");
     expect(frame).toContain("1 warning");
     expect(frame).toContain("0 infos");
     // Six separate windows, each with its own border and title.
-    expect(frame).toContain("╭─ Findings (2) ─");
-    expect(frame).toContain("╭─ Files (2) ─");
-    expect(frame).toContain("╭─ Variables (3) ─");
-    expect(frame).toContain("╭─ Rules (4) ─");
-    expect(frame).toContain("╭─ Search ─");
-    expect(frame).toContain("╭─ Source coverage ─");
+    expect(frame).toContain("╭─ 1: [Findings] · 2 ─");
+    expect(frame).toContain("╭─ 2: [Files] · 2 ─");
+    expect(frame).toContain("╭─ 3: [Variables] · 3 ─");
+    expect(frame).toContain("╭─ 4: [Rules] · 4 ─");
+    expect(frame).toContain("╭─ 5: [Search] ─");
+    expect(frame).toContain("╭─ 6: [Source coverage] ─");
     expect((frame.match(/╭/g) ?? []).length).toBeGreaterThanOrEqual(6);
     expect(frame).toContain("invalid-format");
     expect(frame).toContain("missing-local");
@@ -317,45 +319,65 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).not.toMatch(/[А-Яа-яЁё]/);
   });
 
+  test("80x24 stays a full grid with compact coverage and search window", async () => {
+    const { setup } = await renderApp({ width: 80, height: 24 });
+    const frame = await waitForText(setup, "Source coverage");
+    expect(frame).not.toContain("Terminal too small");
+    expect(frame).toContain("╭─ 1: [Findings] · 2 ─");
+    expect(frame).toContain("╭─ 2: [Files] · 2 ─");
+    expect(frame).toContain("╭─ 3: [Variables] · 3 ─");
+    expect(frame).toContain("╭─ 4: [Rules] · 4 ─");
+    expect(frame).toContain("╭─ 5: [Search] ─");
+    expect(frame).toContain("╭─ 6: [Source coverage] ─");
+    // Compact two-column coverage keeps every source visible even on 24 rows.
+    expect(frame).toContain("dockerfile");
+    expect(frame).toContain("example");
+    expect(frame).toContain("1/3");
+    // Top Filter / Status panes and footer chrome are present.
+    expect(frame).toContain("╭─ Filter · Overview ─");
+    expect(frame).toContain("╭─ Status · ");
+    expect(frame).toContain("◆ EnvPilot v0.1.0");
+  });
+
   test("number keys and Tab switch between all five views", async () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
 
     setup.mockInput.pressKey("3");
-    const files = await waitForText(setup, "Files · 2");
+    const files = await waitForText(setup, "[Files] · 2");
     expect(files).toContain("FILE");
     expect(files).toContain("FINDINGS");
     expect(files).toContain("Kind");
     expect(files).toContain("dotenv-example");
 
     setup.mockInput.pressKey("5");
-    const rules = await waitForText(setup, "Rules · 4");
+    const rules = await waitForText(setup, "[Rules] · 4");
     expect(rules).toContain("RULE");
     expect(rules).toContain("COUNT");
     expect(rules).toContain("missing-local");
     expect(rules).toContain("Invalid value format");
 
     setup.mockInput.pressKey("4");
-    const variables = await waitForText(setup, "Variables · 3");
+    const variables = await waitForText(setup, "[Variables] · 3");
     expect(variables).toContain("EX LC CI CM CD DF");
     expect(variables).toContain("NODE_ENV");
-    expect(variables).toContain("Presence:");
+    expect(variables).toContain("Presence");
     expect(variables).toContain("Declarations (1)");
 
     // Tab follows VIEWS order: overview -> findings -> files -> variables -> rules.
     setup.mockInput.pressTab();
-    const rulesAgain = await waitForText(setup, "Rules · 4");
+    const rulesAgain = await waitForText(setup, "[Rules] · 4");
     expect(rulesAgain).toContain("missing-local");
     setup.mockInput.pressTab();
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressTab();
-    const findings = await waitForText(setup, "Findings · 2");
+    const findings = await waitForText(setup, "[Findings] · 2");
     expect(findings).toContain("invalid-format");
     expect(findings).toContain("missing-local");
     setup.mockInput.pressTab();
-    await waitForText(setup, "Files · 2");
+    await waitForText(setup, "[Files] · 2");
     setup.mockInput.pressTab();
-    await waitForText(setup, "Variables · 3");
+    await waitForText(setup, "[Variables] · 3");
   });
 
   test("uses rounded borders by default and straight borders when configured", async () => {
@@ -368,8 +390,8 @@ describe("EnvPilot TUI shell", () => {
     const straightFrame = await waitForText(straight.setup, "Source coverage");
     expect(straightFrame).toContain("┌");
     expect(straightFrame).not.toContain("╭");
-    expect(straightFrame).toContain("┌─ Findings (2) ─");
-    expect(straightFrame).toContain("┌─ Files (2) ─");
+    expect(straightFrame).toContain("┌─ 1: [Findings] · 2 ─");
+    expect(straightFrame).toContain("┌─ 2: [Files] · 2 ─");
     expect(straightFrame).toContain("Midnight · straight · bg on");
   });
 
@@ -506,7 +528,7 @@ describe("views: files, rules and variable filtering", () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey("3");
-    const files = await waitForText(setup, "Files · 2");
+    const files = await waitForText(setup, "[Files] · 2");
     expect(files).toContain("Kind");
     expect(files).toContain("dotenv-example");
     expect(files).toContain("Findings (1)");
@@ -518,22 +540,22 @@ describe("views: files, rules and variable filtering", () => {
 
     setup.mockInput.pressEnter();
     await Bun.sleep(30);
-    const findings = setup.captureCharFrame().includes("Findings · 1")
+    const findings = setup.captureCharFrame().includes("[Findings] · 1")
       ? setup.captureCharFrame()
-      : await waitForText(setup, "Findings · 1");
+      : await waitForText(setup, "[Findings] · 1");
     expect(findings).toContain("invalid-format");
-    expect(findings).toContain("file:.env.local");
+    expect(findings).toContain("File: .env.local");
 
     setup.mockInput.pressEscape();
-    const cleared = await waitForText(setup, "Findings · 2");
-    expect(cleared).not.toContain("file:.env.local");
+    const cleared = await waitForText(setup, "[Findings] · 2");
+    expect(cleared).not.toContain("File: .env.local");
   });
 
   test("Rules view lists catalog rules, shows docs and Enter filters findings", async () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey("5");
-    const rules = await waitForText(setup, "Rules · 4");
+    const rules = await waitForText(setup, "[Rules] · 4");
     expect(rules).toContain("missing-local");
     expect(rules).toContain("weak-default");
     expect(rules).toContain("Occurs");
@@ -541,10 +563,10 @@ describe("views: files, rules and variable filtering", () => {
 
     setup.mockInput.pressEnter();
     await Bun.sleep(30);
-    const findings = setup.captureCharFrame().includes("Findings · 1")
+    const findings = setup.captureCharFrame().includes("[Findings] · 1")
       ? setup.captureCharFrame()
-      : await waitForText(setup, "Findings · 1");
-    expect(findings).toContain("rule:invalid-format");
+      : await waitForText(setup, "[Findings] · 1");
+    expect(findings).toContain("Rule: invalid-format");
     expect(findings).toContain("invalid-format");
   });
 
@@ -552,7 +574,7 @@ describe("views: files, rules and variable filtering", () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey("2");
-    await waitForText(setup, "Findings · 2");
+    await waitForText(setup, "[Findings] · 2");
     setup.mockInput.pressKey("?");
     const help = await waitForText(setup, "Rule help");
     expect(help).toContain("Invalid value format");
@@ -574,10 +596,10 @@ describe("views: files, rules and variable filtering", () => {
 
     setup.mockInput.pressKey("/");
     const searchWindow = await waitForText(setup, "╭─ Search ─");
-    expect(searchWindow).toContain("Findings · 2");
+    expect(searchWindow).toContain("[Findings] · 2");
     await setup.mockInput.typeText("port");
     const filtered = await waitForText(setup, "› port▌");
-    expect(filtered).toContain("Findings · 1");
+    expect(filtered).toContain("[Findings] · 1");
     expect(filtered).toContain("invalid-format");
     expect(filtered).toContain("Matches");
     expect(filtered).toContain("1 finding");
@@ -585,14 +607,14 @@ describe("views: files, rules and variable filtering", () => {
     expect(filtered).toContain("Enter apply · Esc cancel");
 
     setup.mockInput.pressEnter();
-    const applied = await waitForText(setup, 'search:"port"');
-    expect(applied).toContain("Findings · 1");
+    const applied = await waitForText(setup, 'Search: "port"');
+    expect(applied).toContain("[Findings] · 1");
     expect(applied).toContain("invalid-format");
     expect(applied).not.toContain("╭─ Search ─");
 
     setup.mockInput.pressEscape();
     const cleared = await waitForText(setup, "Filters cleared");
-    expect(cleared).toContain("Findings · 2");
+    expect(cleared).toContain("[Findings] · 2");
   });
 
   test("search works as a window on Overview and shows matches across views", async () => {
@@ -600,7 +622,7 @@ describe("views: files, rules and variable filtering", () => {
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey("/");
     const active = await waitForText(setup, "Type to search…");
-    expect(active).toContain("╭─ Search ─");
+    expect(active).toContain("╭─ 5: [Search] ─");
     expect(active).toContain("Enter apply · Esc cancel");
     await setup.mockInput.typeText("port");
     const filtered = await waitForText(setup, "› port▌");
@@ -609,10 +631,10 @@ describe("views: files, rules and variable filtering", () => {
     expect(filtered).toContain("1 variable");
     expect(filtered).toContain("Enter apply · Esc cancel");
     // Other windows stay on screen while searching from Overview.
-    expect(filtered).toContain("╭─ Findings (2) ─");
-    expect(filtered).toContain("╭─ Variables (3) ─");
+    expect(filtered).toContain("╭─ 1: [Findings] · 2 ─");
+    expect(filtered).toContain("╭─ 3: [Variables] · 3 ─");
     setup.mockInput.pressEnter();
-    const applied = await waitForText(setup, 'search:"port"');
+    const applied = await waitForText(setup, 'Search: "port"');
     expect(applied).toContain("› port");
     expect(applied).toContain("Esc clears");
   });
@@ -629,18 +651,18 @@ describe("views: files, rules and variable filtering", () => {
 
     setup.mockInput.pressKey("o");
     const sorted = await waitForText(setup, "Sort: file");
-    expect(sorted).toContain("sort:file");
+    expect(sorted).toContain("Sort: file");
 
     setup.mockInput.pressKey("o");
     await waitForText(setup, "Sort: rule");
 
     setup.mockInput.pressKey("f");
-    const errorsOnly = await waitForText(setup, "Findings · 1 · error");
-    expect(errorsOnly).toContain("severity:error");
+    const errorsOnly = await waitForText(setup, "[Findings] · 1 · error");
+    expect(errorsOnly).toContain("Kind: error");
 
     setup.mockInput.pressKey("f");
-    const warningsOnly = await waitForText(setup, "Findings · 1 · warning");
-    expect(warningsOnly).toContain("severity:warning");
+    const warningsOnly = await waitForText(setup, "[Findings] · 1 · warning");
+    expect(warningsOnly).toContain("Kind: warning");
   });
 });
 
@@ -661,7 +683,7 @@ describe("command palette", () => {
     expect(filtered).not.toContain("Open settings & theme picker");
 
     setup.mockInput.pressEnter();
-    const files = await waitForText(setup, "Files · 2");
+    const files = await waitForText(setup, "[Files] · 2");
     expect(files).not.toContain("Command palette");
   });
 
@@ -684,7 +706,7 @@ describe("command palette", () => {
     // Second command is "Go to Findings".
     setup.mockInput.pressArrow("down");
     setup.mockInput.pressEnter();
-    const findings = await waitForText(setup, "Findings · 2");
+    const findings = await waitForText(setup, "[Findings] · 2");
     expect(findings).toContain("invalid-format");
   });
 });
@@ -831,7 +853,7 @@ describe("fixes and context actions", () => {
     await goToFindings(setup);
     setup.mockInput.pressKey("i");
     const ignored = await waitForText(setup, "Ignored invalid-format:PORT in envpilot.toml");
-    expect(ignored).toContain("Findings · 1");
+    expect(ignored).toContain("[Findings] · 1");
     expect(fake.ignored).toEqual([{ root: fixtureRoot, rule: "invalid-format", variable: "PORT" }]);
   });
 
@@ -850,6 +872,6 @@ describe("fixes and context actions", () => {
     setup.mockInput.pressKey("2");
     const frame = await waitForText(setup, "No findings");
     expect(frame).toContain("Configuration looks healthy");
-    expect(frame).toContain("Findings · 0");
+    expect(frame).toContain("[Findings] · 0");
   });
 });
