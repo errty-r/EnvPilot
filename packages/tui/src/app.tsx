@@ -1,35 +1,26 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useKeyboard, useTerminalDimensions } from "@opentui/react";
+import { CliRenderEvents } from "@opentui/core";
+import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
+import {
+  SYSTEM_THEME_ID,
+  detectSystemMode,
+  nextThemeId,
+  resolveThemeSafe,
+  type ThemeColors,
+  type ThemeMode,
+  type UiConfig,
+} from "@envpilot/config";
 import {
   formatValueType,
   type AnalysisResult,
   type EngineClient,
   type Finding,
   type Fix,
-  type Presence,
   type Severity,
   type VariableReport,
 } from "@envpilot/engine";
-
-export const C = {
-  bg: "#10131a",
-  bar: "#171b26",
-  panel: "#12151d",
-  selected: "#2a3a5c",
-  border: "#2c3447",
-  borderFocus: "#4d6aa8",
-  text: "#d5dbe8",
-  dim: "#7b869e",
-  faint: "#4a5368",
-  red: "#f7768e",
-  yellow: "#e0af68",
-  green: "#9ece6a",
-  cyan: "#7dcfff",
-  magenta: "#bb9af7",
-  blue: "#7aa2f7",
-} as const;
 
 type View = "findings" | "variables";
 type Filter = "all" | Severity;
@@ -47,8 +38,8 @@ interface Seg {
 
 const FILTERS: Filter[] = ["all", "error", "warning", "info"];
 
-function severityColor(severity: Severity): string {
-  return severity === "error" ? C.red : severity === "warning" ? C.yellow : C.cyan;
+function severityColor(colors: ThemeColors, severity: Severity): string {
+  return severity === "error" ? colors.red : severity === "warning" ? colors.yellow : colors.cyan;
 }
 
 function severityIcon(severity: Severity): string {
@@ -102,8 +93,8 @@ function presenceSymbol(present: boolean): string {
   return present ? "●" : "·";
 }
 
-function presenceColor(present: boolean): string {
-  return present ? C.green : C.faint;
+function presenceColor(colors: ThemeColors, present: boolean): string {
+  return present ? colors.green : colors.faint;
 }
 
 function shortLocation(finding: Finding): string {
@@ -112,7 +103,7 @@ function shortLocation(finding: Finding): string {
   return `${finding.file}:${finding.line}`;
 }
 
-function previewEdits(root: string, fix: Fix, width: number, out: Seg[][]) {
+function previewEdits(root: string, fix: Fix, width: number, colors: ThemeColors, out: Seg[][]) {
   let content = "";
   try {
     content = readFileSync(join(root, fix.file), "utf8");
@@ -124,17 +115,15 @@ function previewEdits(root: string, fix: Fix, width: number, out: Seg[][]) {
     const removed = content.slice(edit.start, edit.end);
     for (const line of removed.split("\n")) {
       if (line.length === 0) continue;
-      const wrapped = wrap(line, usable);
-      wrapped.forEach((part, i) => {
-        out.push([{ text: `${i === 0 ? "- " : "  "}${part}`, color: C.red }]);
-      });
+      for (const [i, part] of wrap(line, usable).entries()) {
+        out.push([{ text: `${i === 0 ? "- " : "  "}${part}`, color: colors.red }]);
+      }
     }
     for (const line of edit.newText.split("\n")) {
       if (line.length === 0) continue;
-      const wrapped = wrap(line, usable);
-      wrapped.forEach((part, i) => {
-        out.push([{ text: `${i === 0 ? "+ " : "  "}${part}`, color: C.green }]);
-      });
+      for (const [i, part] of wrap(line, usable).entries()) {
+        out.push([{ text: `${i === 0 ? "+ " : "  "}${part}`, color: colors.green }]);
+      }
     }
   }
 }
@@ -145,52 +134,58 @@ function buildFindingDetail(
   root: string,
   width: number,
   dialogActive: boolean,
+  colors: ThemeColors,
 ): Seg[][] {
   const out: Seg[][] = [];
   out.push([
-    { text: `${severityIcon(finding.severity)} `, color: severityColor(finding.severity) },
-    { text: finding.severity, color: severityColor(finding.severity) },
-    { text: `  ${finding.rule}`, color: C.blue },
+    { text: `${severityIcon(finding.severity)} `, color: severityColor(colors, finding.severity) },
+    { text: finding.severity, color: severityColor(colors, finding.severity) },
+    { text: `  ${finding.rule}`, color: colors.blue },
   ]);
   out.push([]);
-  pushWrapped(out, finding.message, width, C.text);
-  if (finding.variable) pushWrapped(out, `Переменная: ${finding.variable}`, width, C.cyan);
-  out.push([{ text: `Файл: ${shortLocation(finding)}${finding.column !== undefined ? `:${finding.column}` : ""}`, color: C.dim }]);
-  if (finding.source) out.push([{ text: `Источник: ${finding.source}`, color: C.dim }]);
+  pushWrapped(out, finding.message, width, colors.text);
+  if (finding.variable) pushWrapped(out, `Variable: ${finding.variable}`, width, colors.cyan);
+  out.push([
+    {
+      text: `File: ${shortLocation(finding)}${finding.column !== undefined ? `:${finding.column}` : ""}`,
+      color: colors.dim,
+    },
+  ]);
+  if (finding.source) out.push([{ text: `Source: ${finding.source}`, color: colors.dim }]);
   if (finding.hint) {
     out.push([]);
-    pushWrapped(out, finding.hint, width, C.dim, "↳ ");
+    pushWrapped(out, finding.hint, width, colors.dim, "↳ ");
   }
   if (fix) {
     out.push([]);
     out.push([
-      { text: "Исправление ", color: C.green },
-      { text: fix.safety === "safe" ? "[safe]" : "[review]", color: fix.safety === "safe" ? C.green : C.yellow },
+      { text: "Fix ", color: colors.green },
+      { text: fix.safety === "safe" ? "[safe]" : "[review]", color: fix.safety === "safe" ? colors.green : colors.yellow },
     ]);
-    pushWrapped(out, fix.title, width, C.text);
+    pushWrapped(out, fix.title, width, colors.text);
     out.push([]);
-    previewEdits(root, fix, width, out);
+    previewEdits(root, fix, width, colors, out);
     if (dialogActive) {
       out.push([]);
-      out.push([{ text: "Применить это исправление?", color: C.yellow }]);
+      out.push([{ text: "Apply this fix?", color: colors.yellow }]);
       out.push([
-        { text: "[y]", color: C.green },
-        { text: " да   ", color: C.text },
-        { text: "[n]", color: C.red },
-        { text: " нет", color: C.text },
+        { text: "[y]", color: colors.green },
+        { text: " yes   ", color: colors.text },
+        { text: "[n]", color: colors.red },
+        { text: " no", color: colors.text },
       ]);
     }
   }
   return out;
 }
 
-function buildVariableDetail(variable: VariableReport, findings: Finding[], width: number): Seg[][] {
+function buildVariableDetail(variable: VariableReport, findings: Finding[], width: number, colors: ThemeColors): Seg[][] {
   const out: Seg[][] = [];
-  out.push([{ text: variable.name, color: C.cyan }]);
+  out.push([{ text: variable.name, color: colors.cyan }]);
   const typeLabel = formatValueType(variable.valueType);
   out.push([
-    { text: `Тип: ${typeLabel}`, color: C.text },
-    ...(variable.typeSource ? [{ text: ` (${variable.typeSource})`, color: C.dim }] : []),
+    { text: `Type: ${typeLabel}`, color: colors.text },
+    ...(variable.typeSource ? [{ text: ` (${variable.typeSource})`, color: colors.dim }] : []),
   ]);
   out.push([]);
   const p = variable.presence;
@@ -201,17 +196,20 @@ function buildVariableDetail(variable: VariableReport, findings: Finding[], widt
     ["Compose", p.compose],
     ["code", p.code],
   ];
-  const presenceSegs: Seg[] = [{ text: "Наличие: ", color: C.dim }];
+  const presenceSegs: Seg[] = [{ text: "Presence: ", color: colors.dim }];
   presenceEntries.forEach(([label, present], idx) => {
-    presenceSegs.push({ text: `${label} `, color: C.dim });
-    presenceSegs.push({ text: `${presenceSymbol(present)}${idx < presenceEntries.length - 1 ? "  " : ""}`, color: presenceColor(present) });
+    presenceSegs.push({ text: `${label} `, color: colors.dim });
+    presenceSegs.push({
+      text: `${presenceSymbol(present)}${idx < presenceEntries.length - 1 ? "  " : ""}`,
+      color: presenceColor(colors, present),
+    });
   });
   out.push(presenceSegs);
   out.push([]);
 
-  out.push([{ text: `Объявления (${variable.occurrences.length})`, color: C.dim }]);
+  out.push([{ text: `Declarations (${variable.occurrences.length})`, color: colors.dim }]);
   if (variable.occurrences.length === 0) {
-    out.push([{ text: "  нет", color: C.faint }]);
+    out.push([{ text: "  none", color: colors.faint }]);
   }
   for (const occ of variable.occurrences) {
     const where = `${occ.file}:${occ.line}`;
@@ -221,37 +219,37 @@ function buildVariableDetail(variable: VariableReport, findings: Finding[], widt
     else if (!occ.value) valueText = "(empty)";
     else valueText = occ.value;
     out.push([
-      { text: `  ${where} `, color: C.text },
-      { text: `[${occ.source}${occ.service ? `:${occ.service}` : ""}] `, color: C.dim },
-      { text: valueText, color: occ.secret ? C.magenta : C.dim },
+      { text: `  ${where} `, color: colors.text },
+      { text: `[${occ.source}${occ.service ? `:${occ.service}` : ""}] `, color: colors.dim },
+      { text: valueText, color: occ.secret ? colors.magenta : colors.dim },
     ]);
   }
   out.push([]);
-  out.push([{ text: `Чтения в коде (${variable.reads.length})`, color: C.dim }]);
+  out.push([{ text: `Code reads (${variable.reads.length})`, color: colors.dim }]);
   if (variable.reads.length === 0) {
-    out.push([{ text: "  нет", color: C.faint }]);
+    out.push([{ text: "  none", color: colors.faint }]);
   }
   const maxReads = 8;
   for (const read of variable.reads.slice(0, maxReads)) {
     out.push([
-      { text: `  ${read.file}:${read.line}:${read.column} `, color: C.text },
-      { text: `(${read.source})`, color: C.dim },
+      { text: `  ${read.file}:${read.line}:${read.column} `, color: colors.text },
+      { text: `(${read.source})`, color: colors.dim },
     ]);
   }
   if (variable.reads.length > maxReads) {
-    out.push([{ text: `  … ещё ${variable.reads.length - maxReads}`, color: C.faint }]);
+    out.push([{ text: `  … ${variable.reads.length - maxReads} more`, color: colors.faint }]);
   }
   const related = findings.filter((f) => f.variable === variable.name);
   if (related.length > 0) {
     out.push([]);
-    out.push([{ text: `Замечания (${related.length})`, color: C.dim }]);
+    out.push([{ text: `Findings (${related.length})`, color: colors.dim }]);
     for (const f of related.slice(0, 6)) {
       out.push([
-        { text: `  ${severityIcon(f.severity)} `, color: severityColor(f.severity) },
-        { text: f.rule, color: C.text },
+        { text: `  ${severityIcon(f.severity)} `, color: severityColor(colors, f.severity) },
+        { text: f.rule, color: colors.text },
       ]);
     }
-    if (related.length > 6) out.push([{ text: `  … ещё ${related.length - 6}`, color: C.faint }]);
+    if (related.length > 6) out.push([{ text: `  … ${related.length - 6} more`, color: colors.faint }]);
   }
   return out;
 }
@@ -259,10 +257,14 @@ function buildVariableDetail(variable: VariableReport, findings: Finding[], widt
 export interface AppProps {
   root: string;
   client: EngineClient;
+  initialUi: UiConfig;
+  configPath: string;
+  warnings: string[];
   onQuit: () => void;
 }
 
-export function App({ root, client, onQuit }: AppProps) {
+export function App({ root, client, initialUi, configPath, warnings, onQuit }: AppProps) {
+  const renderer = useRenderer();
   const { width, height } = useTerminalDimensions();
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -271,10 +273,41 @@ export function App({ root, client, onQuit }: AppProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const [selected, setSelected] = useState(0);
   const [dialog, setDialog] = useState<DialogState | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(warnings[0] ?? null);
   const [retry, setRetry] = useState(0);
+  const [themeId, setThemeId] = useState(initialUi.theme);
+  const [background, setBackground] = useState(initialUi.background);
+  const [systemMode, setSystemMode] = useState<ThemeMode>(() => renderer.themeMode ?? detectSystemMode());
   const resultRef = useRef<AnalysisResult | null>(null);
   resultRef.current = result;
+
+  const resolvedTheme = resolveThemeSafe(themeId, systemMode);
+  const C = resolvedTheme.colors;
+  const transparent = !background;
+  const fill = (color: string): string | undefined => (transparent ? undefined : color);
+
+  // Follow the terminal's light/dark mode for the "system" theme.
+  useEffect(() => {
+    let cancelled = false;
+    if (renderer.themeMode) setSystemMode(renderer.themeMode);
+    const handler = (payload: unknown) => {
+      const mode = typeof payload === "string" ? payload : (payload as { mode?: unknown } | null)?.mode;
+      if (mode === "dark" || mode === "light") setSystemMode(mode);
+    };
+    renderer.on(CliRenderEvents.THEME_MODE, handler);
+    renderer
+      .waitForThemeMode(250)
+      .then((mode) => {
+        if (!cancelled && (mode === "dark" || mode === "light")) setSystemMode(mode);
+      })
+      .catch(() => {
+        // Terminal does not report its theme; COLORFGBG/default fallback stays.
+      });
+    return () => {
+      cancelled = true;
+      renderer.off(CliRenderEvents.THEME_MODE, handler);
+    };
+  }, [renderer]);
 
   // Initial load + live updates from the engine watcher.
   useEffect(() => {
@@ -318,7 +351,7 @@ export function App({ root, client, onQuit }: AppProps) {
   useEffect(() => {
     if (dialog && !dialog.busy && result && !result.fixes.some((f) => f.id === dialog.fixId)) {
       setDialog(null);
-      setNotice("Файлы изменились — исправление больше не актуально");
+      setNotice("Files changed — this fix is no longer available");
     }
   }, [dialog, result]);
 
@@ -326,18 +359,20 @@ export function App({ root, client, onQuit }: AppProps) {
   const currentVariable = view === "variables" ? variables[selected] : undefined;
   const dialogFinding = dialog && result ? findings.find((f) => f.fixId === dialog.fixId) : undefined;
   const currentFix: Fix | undefined =
-    dialog && result ? result.fixes.find((f) => f.id === dialog.fixId) : currentFinding?.fixId
-      ? result?.fixes.find((f) => f.id === currentFinding.fixId)
-      : undefined;
+    dialog && result
+      ? result.fixes.find((f) => f.id === dialog.fixId)
+      : currentFinding?.fixId
+        ? result?.fixes.find((f) => f.id === currentFinding.fixId)
+        : undefined;
 
   const refresh = useCallback(async () => {
-    setNotice("Обновление…");
+    setNotice("Refreshing…");
     try {
       const fresh = await client.analyze(root);
       setResult(fresh);
-      setNotice("Обновлено");
+      setNotice("Updated");
     } catch (err) {
-      setNotice(`Ошибка: ${err instanceof Error ? err.message : String(err)}`);
+      setNotice(`Error: ${err instanceof Error ? err.message : String(err)}`);
     }
   }, [client, root]);
 
@@ -351,11 +386,9 @@ export function App({ root, client, onQuit }: AppProps) {
       setDialog(null);
       const o = response.outcome;
       if (o.errors.length > 0) {
-        setNotice(`Ошибка: ${o.errors[0]}`);
+        setNotice(`Error: ${o.errors[0]}`);
       } else {
-        setNotice(
-          `Применено: ${o.files.join(", ") || "—"}${o.backupDir ? " · резервная копия создана" : ""}`,
-        );
+        setNotice(`Applied: ${o.files.join(", ") || "—"}${o.backupDir ? " · backup created" : ""}`);
       }
     } catch (err) {
       setDialog({ ...current, busy: false, error: err instanceof Error ? err.message : String(err) });
@@ -367,7 +400,7 @@ export function App({ root, client, onQuit }: AppProps) {
     if (!resultRef.current) return;
     const fix = resultRef.current.fixes.find((f) => f.id === currentFinding.fixId);
     if (!fix) {
-      setNotice("Для этого замечания нет автоматического исправления");
+      setNotice("No automatic fix for this finding");
       return;
     }
     setDialog({ fixId: fix.id, busy: false });
@@ -377,7 +410,7 @@ export function App({ root, client, onQuit }: AppProps) {
     const name = key.name;
 
     if (error && !result) {
-      if (name === "q" || key.ctrl && name === "c") onQuit();
+      if (name === "q" || (key.ctrl && name === "c")) onQuit();
       else if (name === "r") {
         setError(null);
         setRetry((n) => n + 1);
@@ -403,8 +436,10 @@ export function App({ root, client, onQuit }: AppProps) {
       setNotice(null);
     } else if (name === "home") {
       setSelected(0);
+      setNotice(null);
     } else if (name === "end") {
       setSelected(Math.max(0, listLength - 1));
+      setNotice(null);
     } else if (name === "tab") {
       setView((v) => (v === "findings" ? "variables" : "findings"));
       setSelected(0);
@@ -416,6 +451,15 @@ export function App({ root, client, onQuit }: AppProps) {
         setSelected(0);
         setNotice(null);
       }
+    } else if (name === "t") {
+      const next = nextThemeId(themeId);
+      setThemeId(next);
+      const label = resolveThemeSafe(next, systemMode).name;
+      setNotice(next === SYSTEM_THEME_ID ? `Theme: ${label} (follows terminal)` : `Theme: ${label}`);
+    } else if (name === "b") {
+      const next = !background;
+      setBackground(next);
+      setNotice(next ? "Background: on" : "Background: off (transparent terminal)");
     } else if (name === "r") {
       void refresh();
     } else if (name === "return" || name === "enter") {
@@ -435,6 +479,7 @@ export function App({ root, client, onQuit }: AppProps) {
     0,
     Math.min(selected - Math.floor(visibleRows / 2), Math.max(0, listLength - visibleRows)),
   );
+  const markerWidth = transparent ? 2 : 0;
 
   // ---- list rows ------------------------------------------------------------
   const listRows: Array<{ key: string; node: ReactNode }> = [];
@@ -446,9 +491,17 @@ export function App({ root, client, onQuit }: AppProps) {
       listRows.push({
         key: `${f.rule}:${f.variable ?? ""}:${loc}:${index}`,
         node: (
-          <box key={index} height={1} width="100%" paddingLeft={1} paddingRight={1} backgroundColor={isSel ? C.selected : undefined}>
+          <box
+            key={index}
+            height={1}
+            width="100%"
+            paddingLeft={1}
+            paddingRight={1}
+            backgroundColor={isSel ? fill(C.selected) : undefined}
+          >
             <text wrapMode="none" truncate fg={C.text}>
-              <span fg={severityColor(f.severity)}>{severityIcon(f.severity)} </span>
+              {transparent ? <span fg={C.cyan}>{isSel ? "▸ " : "  "}</span> : null}
+              <span fg={severityColor(C, f.severity)}>{severityIcon(f.severity)} </span>
               <span fg={C.blue}>{cut(f.rule, 15).padEnd(15)} </span>
               <span fg={C.text}>{cut(f.variable ?? "—", 17).padEnd(17)} </span>
               <span fg={C.dim}>{loc}</span>
@@ -458,26 +511,28 @@ export function App({ root, client, onQuit }: AppProps) {
       });
     });
   } else {
-    const nameWidth = Math.max(14, Math.min(26, leftInner - 24));
+    const nameWidth = Math.max(14, Math.min(26, leftInner - 24 - markerWidth));
     variables.slice(start, start + visibleRows).forEach((v, i) => {
       const index = start + i;
       const isSel = index === selected;
       const p = v.presence;
-      const dots = [
-        [p.example, "EX"],
-        [p.local, "LC"],
-        [p.ci, "CI"],
-        [p.compose, "CM"],
-        [p.code, "CD"],
-      ] as const;
+      const dots = [p.example, p.local, p.ci, p.compose, p.code];
       listRows.push({
         key: `${v.name}:${index}`,
         node: (
-          <box key={index} height={1} width="100%" paddingLeft={1} paddingRight={1} backgroundColor={isSel ? C.selected : undefined}>
+          <box
+            key={index}
+            height={1}
+            width="100%"
+            paddingLeft={1}
+            paddingRight={1}
+            backgroundColor={isSel ? fill(C.selected) : undefined}
+          >
             <text wrapMode="none" truncate fg={C.text}>
+              {transparent ? <span fg={C.cyan}>{isSel ? "▸ " : "  "}</span> : null}
               <span fg={C.text}>{cut(v.name, nameWidth).padEnd(nameWidth)} </span>
-              {dots.map(([present], di) => (
-                <span key={di} fg={presenceColor(present)}>
+              {dots.map((present, di) => (
+                <span key={di} fg={presenceColor(C, present)}>
                   {presenceSymbol(present)}{" "}
                 </span>
               ))}
@@ -498,7 +553,6 @@ export function App({ root, client, onQuit }: AppProps) {
         rule: currentFix.rule,
         severity: "warning",
         message: currentFix.title,
-        variable: undefined,
         file: currentFix.file,
         line: currentFix.line,
         fixId: currentFix.id,
@@ -507,11 +561,12 @@ export function App({ root, client, onQuit }: AppProps) {
       root,
       rightInner,
       true,
+      C,
     );
   } else if (view === "findings" && currentFinding) {
-    detailLines = buildFindingDetail(currentFinding, currentFix, root, rightInner, false);
+    detailLines = buildFindingDetail(currentFinding, currentFix, root, rightInner, false, C);
   } else if (view === "variables" && currentVariable) {
-    detailLines = buildVariableDetail(currentVariable, findings, rightInner);
+    detailLines = buildVariableDetail(currentVariable, findings, rightInner, C);
   }
 
   // Reserve one row for the confirmation hint while a fix dialog is open.
@@ -521,30 +576,30 @@ export function App({ root, client, onQuit }: AppProps) {
     ? detailLines.slice(0, Math.max(1, detailCapacity - 1))
     : detailLines;
 
-  const { errors, warnings, infos } = result?.summary ?? {
+  const { errors, warnings: warningCount, infos } = result?.summary ?? {
     errors: 0,
     warnings: 0,
     infos: 0,
   };
   const leftTitle =
     view === "findings"
-      ? ` Замечания · ${filteredFindings.length}${filter !== "all" ? ` · фильтр: ${filter}` : ""} `
-      : ` Переменные · ${variables.length} `;
-  const rightTitle = dialog ? " Подтверждение исправления " : view === "findings" ? " Замечание " : " Переменная ";
+      ? ` Findings · ${filteredFindings.length}${filter !== "all" ? ` · filter: ${filter}` : ""} `
+      : ` Variables · ${variables.length} `;
+  const rightTitle = dialog ? " Confirm fix " : view === "findings" ? " Finding " : " Variable ";
 
   // ---- render ---------------------------------------------------------------
   if (error && !result) {
     return (
-      <box flexDirection="column" width={width} height={height} backgroundColor={C.bg}>
-        <box height={1} backgroundColor={C.bar} paddingLeft={1}>
+      <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
+        <box height={1} backgroundColor={fill(C.bar)} paddingLeft={1}>
           <text fg={C.cyan}>◆ EnvPilot</text>
         </box>
         <box flexGrow={1} flexDirection="column" alignItems="center" justifyContent="center" padding={2}>
-          <text fg={C.red}>Не удалось запустить движок анализа</text>
+          <text fg={C.red}>Could not start the analysis engine</text>
           <text> </text>
           <text wrapMode="word" fg={C.text}>{error}</text>
           <text> </text>
-          <text fg={C.dim}>r — повторить · q — выход</text>
+          <text fg={C.dim}>r — retry · q — quit</text>
         </box>
       </box>
     );
@@ -552,24 +607,28 @@ export function App({ root, client, onQuit }: AppProps) {
 
   if (!result) {
     return (
-      <box flexDirection="column" width={width} height={height} backgroundColor={C.bg}>
-        <box height={1} backgroundColor={C.bar} paddingLeft={1}>
+      <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
+        <box height={1} backgroundColor={fill(C.bar)} paddingLeft={1}>
           <text fg={C.cyan}>◆ EnvPilot</text>
         </box>
         <box flexGrow={1} alignItems="center" justifyContent="center">
-          <text fg={C.dim}>Анализ проекта…</text>
+          <text fg={C.dim}>Analyzing project…</text>
         </box>
       </box>
     );
   }
 
   const rightInfo = dialog?.error
-    ? `ошибка: ${dialog.error}`
+    ? `error: ${dialog.error}`
     : notice ?? (watching ? "● live" : "○ watch off");
+  const footerKeys = dialog
+    ? "y apply · n / Esc cancel"
+    : "↑↓/jk move · Tab view · f filter · Enter fix · t theme · b background · r refresh · q quit";
+  const footerStatus = dialog ? "" : `theme: ${resolvedTheme.name} · background: ${background ? "on" : "off"}`;
 
   return (
-    <box flexDirection="column" width={width} height={height} backgroundColor={C.bg}>
-      <box height={1} flexDirection="row" backgroundColor={C.bar} paddingLeft={1} paddingRight={1}>
+    <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
+      <box height={1} flexDirection="row" backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
         <text wrapMode="none" truncate fg={C.text}>
           <span fg={C.cyan}>◆ EnvPilot</span>
           <span fg={C.dim}> v{result.engineVersion}  </span>
@@ -577,18 +636,18 @@ export function App({ root, client, onQuit }: AppProps) {
         </text>
         <box flexGrow={1} />
         <text wrapMode="none" truncate fg={C.dim}>
-          <span fg={C.green}>●</span> файлы <span fg={C.green}>●</span> код <span fg={C.green}>●</span> CI{" "}
-          <span fg={C.green}>●</span> compose
+          <span fg={C.green}>●</span> files <span fg={C.green}>●</span> code <span fg={C.green}>●</span> CI{" "}
+          <span fg={C.green}>●</span> Compose
         </text>
       </box>
-      <box height={1} flexDirection="row" paddingLeft={1} paddingRight={1} backgroundColor={C.bar}>
+      <box height={1} flexDirection="row" paddingLeft={1} paddingRight={1} backgroundColor={fill(C.bar)}>
         <text wrapMode="none" truncate fg={C.text}>
           <span fg={C.red}>✖ {errors}</span>
           <span fg={C.dim}> · </span>
-          <span fg={C.yellow}>▲ {warnings}</span>
+          <span fg={C.yellow}>▲ {warningCount}</span>
           <span fg={C.dim}> · </span>
           <span fg={C.cyan}>● {infos}</span>
-          <span fg={C.dim}>   переменных: {result.summary.variables} · файлов: {result.summary.files} · исправлений: {result.summary.fixes}</span>
+          <span fg={C.dim}>   variables: {result.summary.variables} · files: {result.summary.files} · fixes: {result.summary.fixes}</span>
         </text>
         <box flexGrow={1} />
         <text wrapMode="none" truncate fg={dialog?.error ? C.red : notice ? C.yellow : watching ? C.green : C.dim}>
@@ -596,7 +655,7 @@ export function App({ root, client, onQuit }: AppProps) {
         </text>
       </box>
 
-      <box flexDirection="row" flexGrow={1} padding={0} backgroundColor={C.bg}>
+      <box flexDirection="row" flexGrow={1} padding={0} backgroundColor={fill(C.bg)}>
         <box
           width={leftWidth}
           height={mainHeight}
@@ -606,16 +665,16 @@ export function App({ root, client, onQuit }: AppProps) {
           borderColor={dialog ? C.border : C.borderFocus}
           title={leftTitle}
           titleColor={C.dim}
-          backgroundColor={C.panel}
+          backgroundColor={fill(C.panel)}
         >
-          <box height={1} width="100%" paddingLeft={2} paddingRight={1} backgroundColor={C.panel}>
+          <box height={1} width="100%" paddingLeft={2 + markerWidth} paddingRight={1} backgroundColor={fill(C.panel)}>
             {view === "findings" ? (
               <text wrapMode="none" truncate fg={C.faint}>
-                {cut("   ПРАВИЛО         ПЕРЕМЕННАЯ         ФАЙЛ", leftInner)}
+                {cut("RULE            VARIABLE            FILE", leftInner)}
               </text>
             ) : (
               <text wrapMode="none" truncate fg={C.faint}>
-                {`  ${cut("ПЕРЕМЕННАЯ", Math.max(14, Math.min(26, leftInner - 24))).padEnd(Math.max(14, Math.min(26, leftInner - 24)))}  EX LC CI CM CD  ТИП`}
+                {`${cut("VARIABLE", Math.max(14, Math.min(26, leftInner - 24 - markerWidth))).padEnd(Math.max(14, Math.min(26, leftInner - 24 - markerWidth)))}  EX LC CI CM CD  TYPE`}
               </text>
             )}
           </box>
@@ -624,9 +683,9 @@ export function App({ root, client, onQuit }: AppProps) {
               <text fg={C.dim}>
                 {view === "findings"
                   ? filter === "all"
-                    ? "Замечаний нет — конфигурация в порядке."
-                    : `Нет замечаний уровня ${filter}. Нажмите f, чтобы сменить фильтр.`
-                  : "Переменные не найдены."}
+                    ? "No findings — configuration looks healthy."
+                    : `No ${filter} findings. Press f to change the filter.`
+                  : "No variables found."}
               </text>
             </box>
           ) : (
@@ -643,43 +702,47 @@ export function App({ root, client, onQuit }: AppProps) {
           borderColor={C.border}
           title={rightTitle}
           titleColor={C.dim}
-          backgroundColor={C.panel}
+          backgroundColor={fill(C.panel)}
         >
           {shownDetails.length === 0 ? (
             <box paddingLeft={2} paddingTop={1}>
               <text fg={C.dim}>
-                {view === "findings" ? "Выберите замечание слева." : "Выберите переменную слева."}
+                {view === "findings" ? "Select a finding on the left." : "Select a variable on the left."}
               </text>
             </box>
           ) : (
             shownDetails.map((segments, li) => (
               <box key={li} height={1} paddingLeft={1} paddingRight={1}>
                 <text wrapMode="none" truncate fg={C.text}>
-                  {segments.length === 0 ? " " : segments.map((seg, si) => (
-                    <span key={si} fg={seg.color ?? C.text}>
-                      {seg.text}
-                    </span>
-                  ))}
+                  {segments.length === 0 ? (
+                    " "
+                  ) : (
+                    segments.map((seg, si) => (
+                      <span key={si} fg={seg.color ?? C.text}>
+                        {seg.text}
+                      </span>
+                    ))
+                  )}
                 </text>
               </box>
             ))
           )}
           {detailOverflow ? (
             <box height={1} paddingLeft={1}>
-              <text fg={C.faint}>… показаны не все строки</text>
+              <text fg={C.faint}>… more lines not shown</text>
             </box>
           ) : null}
           {dialog ? (
             <box flexGrow={1} justifyContent="flex-end" paddingLeft={1} paddingRight={1}>
               <text wrapMode="none" truncate>
                 {dialog.busy ? (
-                  <span fg={C.yellow}>Применение…</span>
+                  <span fg={C.yellow}>Applying…</span>
                 ) : (
                   <>
                     <span fg={C.green}>[y]</span>
-                    <span fg={C.text}> применить   </span>
+                    <span fg={C.text}> apply   </span>
                     <span fg={C.red}>[n]</span>
-                    <span fg={C.text}> отменить</span>
+                    <span fg={C.text}> cancel</span>
                   </>
                 )}
               </text>
@@ -688,11 +751,13 @@ export function App({ root, client, onQuit }: AppProps) {
         </box>
       </box>
 
-      <box height={1} flexDirection="row" backgroundColor={C.bar} paddingLeft={1} paddingRight={1}>
+      <box height={1} flexDirection="row" backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
         <text wrapMode="none" truncate fg={C.dim}>
-          {dialog
-            ? "y применить · n / Esc отменить"
-            : "↑↓ / j k — выбор · Tab — раздел · f — фильтр · Enter — исправить · r — обновить · q — выход"}
+          {cut(footerKeys, Math.max(10, width - footerStatus.length - 3))}
+        </text>
+        <box flexGrow={1} />
+        <text wrapMode="none" truncate fg={C.faint}>
+          {footerStatus}
         </text>
       </box>
     </box>

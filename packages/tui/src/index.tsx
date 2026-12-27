@@ -2,12 +2,49 @@
 import { resolve } from "node:path";
 import { createCliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
+import { applyUiOverrides, loadAppConfig } from "@envpilot/config";
 import { EngineClient } from "@envpilot/engine";
 import { App } from "./app";
+import { parseTuiArgs, TUI_USAGE } from "./args";
 
-const root = resolve(process.argv[2] ?? ".");
-const client = new EngineClient();
-const renderer = await createCliRenderer({ exitOnCtrlC: false, clearOnShutdown: true });
+function fail(message: string): never {
+  console.error(`envpilot-tui: ${message}`);
+  process.exit(2);
+}
+
+let args;
+try {
+  args = parseTuiArgs(process.argv.slice(2));
+} catch (error) {
+  console.error(`envpilot-tui: ${error instanceof Error ? error.message : String(error)}\n\n${TUI_USAGE}`);
+  process.exit(2);
+}
+if (args.help) {
+  console.log(TUI_USAGE);
+  process.exit(0);
+}
+
+const loaded = loadAppConfig({ path: args.config });
+const ui = applyUiOverrides(loaded.config.ui, {
+  theme: args.theme,
+  background: args.background,
+});
+const root = resolve(args.root);
+
+let client: EngineClient;
+try {
+  client = new EngineClient();
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
+}
+
+// The renderer never paints a background itself: the React root either fills the
+// screen with the theme background or stays fully transparent, depending on settings.
+const renderer = await createCliRenderer({
+  exitOnCtrlC: false,
+  clearOnShutdown: true,
+  backgroundColor: "transparent",
+});
 const reactRoot = createRoot(renderer);
 
 let quitting = false;
@@ -30,4 +67,13 @@ function quit(code = 0): void {
 process.on("SIGINT", () => quit(130));
 process.on("SIGTERM", () => quit(143));
 
-reactRoot.render(<App root={root} client={client} onQuit={() => quit(0)} />);
+reactRoot.render(
+  <App
+    root={root}
+    client={client}
+    initialUi={ui}
+    configPath={loaded.path}
+    warnings={loaded.warnings}
+    onQuit={() => quit(0)}
+  />,
+);
