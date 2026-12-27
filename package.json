@@ -1,0 +1,18 @@
+{
+  "name": "envpilot-workspace",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "bun run scripts/build.ts",
+    "build:engine": "cargo build --release -p envpilot-engine",
+    "build:ts": "bun run scripts/build.ts --skip-rust",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test && cargo test --workspace"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.9.0"
+  }
+}

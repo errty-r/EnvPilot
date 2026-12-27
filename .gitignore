@@ -1,0 +1,21 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+target/
+*.tsbuildinfo
+
+# local environment files (fixtures keep their .env.example)
+.env
+.env.local
+.env.*.local
+# test fixtures deliberately contain fake local env files
+!fixtures/**/.env.local
+
+# test / tooling
+coverage/
+*.log
+.DS_Store
+.idea/
+.vscode/
