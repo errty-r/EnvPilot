@@ -10,11 +10,14 @@ import {
 
 export type View = "overview" | "findings" | "files" | "variables" | "rules";
 
-export type Pane = Exclude<View, "overview">;
-/** Focus order for the single-screen dashboard (reading order). */
-export const PANES: Pane[] = ["variables", "files", "findings", "rules"];
+/** Panes whose rows can be focused, selected and sorted. */
+export type DataPane = "findings" | "files" | "variables" | "rules";
+/** Every dashboard pane, including the read-only Source coverage summary. */
+export type Pane = DataPane | "coverage";
+/** Focus order and number shortcuts (1–5) for the single-screen dashboard. */
+export const PANES: Pane[] = ["variables", "files", "coverage", "findings", "rules"];
 
-export const SORT_MODES: Record<Exclude<View, "overview">, readonly string[]> = {
+export const SORT_MODES: Record<DataPane, readonly string[]> = {
   findings: ["severity", "file", "rule", "variable"],
   variables: ["name", "severity", "type"],
   files: ["severity", "name"],
@@ -32,15 +35,14 @@ export const SORT_LABELS: Record<string, string> = {
   id: "id",
 };
 
-export function nextSortMode(view: View, current: string): string {
-  if (view === "overview") return current;
+export function nextSortMode(view: DataPane, current: string): string {
   const modes = SORT_MODES[view];
   const index = modes.indexOf(current);
   return modes[(index + 1) % modes.length] ?? modes[0]!;
 }
 
-export function defaultSortMode(view: View): string {
-  return view === "overview" ? "severity" : (SORT_MODES[view][0] ?? "severity");
+export function defaultSortMode(view: DataPane): string {
+  return SORT_MODES[view][0] ?? "severity";
 }
 
 function severityRank(severity: Severity): number {

@@ -275,11 +275,12 @@ async function waitForText(setup: Setup, text: string): Promise<string> {
   return setup.waitForFrame((frame) => frame.includes(text));
 }
 
-type PaneName = "variables" | "files" | "findings" | "rules";
-const PANE_ORDER: PaneName[] = ["variables", "files", "findings", "rules"];
+type PaneName = "variables" | "files" | "coverage" | "findings" | "rules";
+const PANE_ORDER: PaneName[] = ["variables", "files", "coverage", "findings", "rules"];
 const PANE_TITLES: Record<PaneName, { num: number; label: string }> = {
   variables: { num: 1, label: "Variables" },
   files: { num: 2, label: "Files" },
+  coverage: { num: 3, label: "Source coverage" },
   findings: { num: 4, label: "Findings" },
   rules: { num: 5, label: "Rules" },
 };
@@ -344,6 +345,11 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain(": commands");
     expect(frame).toContain("? help");
     expect(frame).toContain("Midnight · rounded · bg on");
+    // Footer hints sit in the center between brand and right status.
+    const footerLine = lines.find((line) => line.includes("◆ EnvPilot v0.1.0"))!;
+    const hintStart = footerLine.indexOf("↑↓ move");
+    const hintEnd = footerLine.indexOf("q quit") + "q quit".length;
+    expect(Math.abs((hintStart + hintEnd) / 2 - 50)).toBeLessThanOrEqual(1);
     expect(frame).not.toMatch(/[А-Яа-яЁё]/);
   });
 
@@ -365,44 +371,58 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain("◆ EnvPilot v0.1.0");
   });
 
-  test("Tab focuses panes in place and number keys do not switch screens", async () => {
+  test("number keys focus panes and Tab cycles through Source coverage too", async () => {
     const { setup } = await renderApp();
     const start = await waitForText(setup, "Source coverage");
     expect(start).toContain("▸ 1: [Variables]");
     expect(start).toContain("Sort: name");
+    expect(start).toContain("Visible: 3");
 
-    // Number keys are inert: the single dashboard stays on screen.
-    setup.mockInput.pressKey("2");
-    await Bun.sleep(40);
-    const afterNumber = setup.captureCharFrame();
-    expect(afterNumber).toContain("╭─ Filter ─");
-    expect(afterNumber).toContain("1: [Variables]");
-    expect(afterNumber).toContain("4: [Findings]");
-    expect(afterNumber).toContain("5: [Rules]");
-    expect(afterNumber).toContain("▸ 1: [Variables]");
-    expect(afterNumber).not.toContain("2: [Details]");
-
-    // Tab moves the focus marker and Filter sort/visible across panes in place.
-    setup.mockInput.pressTab();
-    const files = await waitForText(setup, "▸ 2: [Files]");
-    expect(files).toContain("Sort: severity");
-    expect(files).toContain("Visible: 2");
-    expect(files).toContain("1: [Variables]");
-
-    setup.mockInput.pressTab();
+    // Numbers map to the pane labels: 1 Variables, 2 Files, 3 Coverage, 4 Findings, 5 Rules.
+    setup.mockInput.pressKey("4");
     const findings = await waitForText(setup, "▸ 4: [Findings]");
     expect(findings).toContain("Sort: severity");
     expect(findings).toContain("Visible: 2");
+    expect(findings).toContain("╭─ Filter ─");
+    expect(findings).not.toContain("2: [Details]");
 
-    setup.mockInput.pressTab();
+    setup.mockInput.pressKey("3");
+    const coverage = await waitForText(setup, "▸ 3: [Source coverage]");
+    expect(coverage).toContain("Sort: —");
+    expect(coverage).toContain("Visible: 6");
+    // Coverage is informational: arrows/sort keys do not move off it or crash.
+    setup.mockInput.pressArrow("down");
+    setup.mockInput.pressKey("o");
+    await Bun.sleep(30);
+    const stillCoverage = setup.captureCharFrame();
+    expect(stillCoverage).toContain("▸ 3: [Source coverage]");
+    expect(stillCoverage).toContain("Sort: —");
+
+    setup.mockInput.pressKey("1");
+    const variables = await waitForText(setup, "▸ 1: [Variables]");
+    expect(variables).toContain("Sort: name");
+    setup.mockInput.pressKey("2");
+    const files = await waitForText(setup, "▸ 2: [Files]");
+    expect(files).toContain("Sort: severity");
+    expect(files).toContain("Visible: 2");
+    setup.mockInput.pressKey("5");
     const rules = await waitForText(setup, "▸ 5: [Rules]");
     expect(rules).toContain("Sort: count");
     expect(rules).toContain("Visible: 4");
 
+    // Tab follows the same 1→5 order, including Source coverage.
     setup.mockInput.pressTab();
-    const variables = await waitForText(setup, "▸ 1: [Variables]");
-    expect(variables).toContain("Sort: name");
-    expect(variables).toContain("Visible: 3");
+    const wrapped = await waitForText(setup, "▸ 1: [Variables]");
+    expect(wrapped).toContain("Sort: name");
+    setup.mockInput.pressTab();
+    await waitForText(setup, "▸ 2: [Files]");
+    setup.mockInput.pressTab();
+    const coverageTab = await waitForText(setup, "▸ 3: [Source coverage]");
+    expect(coverageTab).toContain("Visible: 6");
+    setup.mockInput.pressTab();
+    await waitForText(setup, "▸ 4: [Findings]");
+    setup.mockInput.pressTab();
+    await waitForText(setup, "▸ 5: [Rules]");
   });
 
   test("uses rounded borders by default and straight borders when configured", async () => {
@@ -447,6 +467,7 @@ describe("EnvPilot TUI shell", () => {
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey("F1");
     const help = await waitForText(setup, "Keyboard shortcuts");
+    expect(help).toContain("Focus pane by number");
     expect(help).toContain("Focus next pane");
     expect(help).toContain("Cycle severity filter");
     expect(help).toContain("Open fix / details");

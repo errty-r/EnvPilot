@@ -58,6 +58,7 @@ import {
   sortRuleItems,
   sortVariables,
   titleFromId,
+  type DataPane,
   type Pane,
 } from "./lib/views";
 
@@ -80,7 +81,7 @@ interface AppCommand extends PaletteItem {
   run: () => void;
 }
 
-type SortState = Record<Pane, string>;
+type SortState = Record<DataPane, string>;
 
 const INITIAL_SORTS: SortState = {
   findings: defaultSortMode("findings"),
@@ -334,7 +335,9 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
         ? shownVariables.length
         : activePane === "files"
           ? fileItems.length
-          : ruleItems.length;
+          : activePane === "rules"
+            ? ruleItems.length
+            : 0;
 
   useEffect(() => {
     setSelected((s) => Math.min(s, Math.max(0, paneLength - 1)));
@@ -400,6 +403,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   };
 
   const cycleSort = () => {
+    if (activePane === "coverage") return;
     const next = nextSortMode(activePane, sorts[activePane]);
     setSorts((prev) => ({ ...prev, [activePane]: next }));
     setSelected(0);
@@ -443,6 +447,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
 
   const openPrimaryAction = () => {
     if (!resultRef.current) return;
+    if (activePane === "coverage") return;
     if (activePane === "findings" && currentFinding) {
       const fix = resultRef.current.fixes.find((f) => f.id === currentFinding.fixId);
       setNotice(null);
@@ -844,6 +849,11 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
       setNotice(null);
       return;
     }
+    if (printable && name >= "1" && name <= "5") {
+      const target = PANES[Number(name) - 1];
+      if (target) switchPane(target);
+      return;
+    }
     if (name === "tab") {
       cyclePane(shifted ? -1 : 1);
       return;
@@ -985,12 +995,16 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   if (ruleFilter) activeFilterSegs.push({ label: "Rule: ", value: ruleFilter, color: C.blue });
   const sortSeg = {
     label: "Sort: ",
-    value: sorts[activePane] ?? "severity",
-    color: C.text,
+    value: activePane === "coverage" ? "—" : sorts[activePane] ?? "severity",
+    color: activePane === "coverage" ? C.faint : C.text,
   };
+  const visibleValue =
+    activePane === "coverage"
+      ? String(overview?.coverage.length ?? 0)
+      : String(paneLength);
   const visibleSeg = {
     label: "Visible: ",
-    value: String(paneLength),
+    value: visibleValue,
     color: C.text,
   };
   const filterSegs = [...activeFilterSegs, sortSeg, visibleSeg];
@@ -1288,6 +1302,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
       <FooterBar
         colors={C}
         fill={fill}
+        width={width}
         brand={`◆ EnvPilot v${result.engineVersion}`}
         hints={hints}
         status={status}

@@ -25,35 +25,60 @@ export interface KeyHint {
 export function FooterBar(props: {
   colors: ThemeColors;
   fill: Fill;
+  width: number;
   brand: string;
   hints: KeyHint[];
   status: string;
 }) {
-  const { colors: C, fill, brand, hints, status } = props;
+  const { colors: C, fill, width, brand, hints, status } = props;
+  const hintNodes = hints.map((hint, i) => (
+    <span key={`${hint.key}:${i}`}>
+      {i > 0 ? <span fg={C.faint}>{"  "}</span> : null}
+      <span fg={C.cyan}>{hint.key}</span>
+      <span fg={C.dim}> {hint.label}</span>
+    </span>
+  ));
+  const hintWidth = hints.reduce(
+    (sum, hint, index) =>
+      sum +
+      displayWidth(hint.key) +
+      1 +
+      displayWidth(hint.label) +
+      (index > 0 ? 2 : 0),
+    0,
+  );
+  const brandWidth = displayWidth(brand);
+  const statusWidth = status.length > 0 ? displayWidth(status) : 0;
+  const sideWidth = Math.max(brandWidth, statusWidth);
+  const innerWidth = Math.max(1, width - 2);
+  // Equal side boxes put the hints at the exact screen center when there is room;
+  // on narrow terminals fall back to natural brand/status widths so hints survive.
+  const symmetric = sideWidth * 2 + hintWidth <= innerWidth;
   return (
     <box height={1} flexDirection="row" backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
-      <box flexShrink={0} height={1}>
+      <box flexShrink={0} height={1} width={symmetric ? sideWidth : undefined}>
         <text wrapMode="none" fg={C.cyan}>
           {brand}
         </text>
       </box>
-      <box flexGrow={1} flexShrink={1} height={1} paddingLeft={1}>
+      <box flexGrow={1} flexShrink={1} height={1} justifyContent="center">
         <text wrapMode="none" truncate fg={C.dim}>
-          {hints.map((hint, i) => (
-            <span key={`${hint.key}:${i}`}>
-              {i > 0 ? <span fg={C.faint}>{"  "}</span> : null}
-              <span fg={C.cyan}>{hint.key}</span>
-              <span fg={C.dim}> {hint.label}</span>
-            </span>
-          ))}
+          {hintNodes}
         </text>
       </box>
       {status.length > 0 ? (
-        <box flexShrink={0} height={1} paddingLeft={1}>
+        <box
+          flexShrink={0}
+          height={1}
+          width={symmetric ? sideWidth : undefined}
+          justifyContent="flex-end"
+        >
           <text wrapMode="none" fg={C.faint}>
             {status}
           </text>
         </box>
+      ) : symmetric ? (
+        <box flexShrink={0} height={1} width={sideWidth} />
       ) : null}
     </box>
   );
@@ -113,6 +138,7 @@ export function HelpPanel(props: {
       <box flexDirection="row">
         <box flexDirection="column" width="50%">
           <ShortcutGroup colors={C} title="NAVIGATION">
+            {row("1 – 5", "Focus pane by number")}
             {row("Tab", "Focus next pane")}
             {row("↑ / k", "Move selection up")}
             {row("↓ / j", "Move selection down")}
@@ -216,8 +242,8 @@ export function OverviewPanel(props: {
   const rowB = Math.max(10, avail - rowA);
   const leftW = Math.floor(width * 0.58);
   const rightW = Math.max(20, width - leftW);
-  const leftInner = Math.max(14, leftW - 4);
-  const rightInner = Math.max(14, rightW - 4);
+  const leftInner = Math.max(14, leftW - 2);
+  const rightInner = Math.max(14, rightW - 2);
   const contentWLeft = Math.max(8, leftInner - 2);
   const contentWRight = Math.max(8, rightInner - 2);
 
@@ -266,7 +292,7 @@ export function OverviewPanel(props: {
   );
 
   // ---- 3: Source coverage (below Files) ------------------------------------
-  const coverageCellWidth = Math.max(10, Math.floor((rightInner - 1) / 2));
+  const coverageCellWidth = Math.max(10, Math.floor((rightInner - 2) / 2));
   const coverageCountWidth = Math.max(
     3,
     ...model.coverage.map((item) => `${item.present}/${item.total}`.length),
@@ -310,8 +336,6 @@ export function OverviewPanel(props: {
           title={paneTitle(1, "Variables", model.variables.length, active === "variables")}
           titleColor={paneTitleColor("variables")}
           backgroundColor={fill(C.panel)}
-          paddingLeft={1}
-          paddingRight={1}
         >
           <box height={1}>
             <text wrapMode="none" truncate fg={C.faint}>
@@ -383,8 +407,6 @@ export function OverviewPanel(props: {
             title={paneTitle(2, "Files", model.files.length, active === "files")}
             titleColor={paneTitleColor("files")}
             backgroundColor={fill(C.panel)}
-            paddingLeft={1}
-            paddingRight={1}
           >
             {model.files.length === 0 ? (
               <box height={1}>
@@ -433,16 +455,15 @@ export function OverviewPanel(props: {
             flexDirection="column"
             border
             borderStyle={border}
-            borderColor={C.border}
-            title={paneTitle(3, "Source coverage", null, false)}
-            titleColor={C.dim}
+            borderColor={paneBorder("coverage")}
+            title={paneTitle(3, "Source coverage", null, active === "coverage")}
+            titleColor={paneTitleColor("coverage")}
             backgroundColor={fill(C.panel)}
-            paddingLeft={1}
-            paddingRight={1}
           >
             {Array.from({ length: coverageRows }).map((_, row) => (
               <box key={`cov:${row}`} height={1}>
                 <text wrapMode="none" truncate fg={C.text}>
+                  <span fg={C.faint}>{" "}</span>
                   {[0, 1].map((col) => {
                     const item = model.coverage[row * 2 + col];
                     if (!item) {
@@ -472,6 +493,7 @@ export function OverviewPanel(props: {
             {showCoverageTotals ? (
               <box height={1}>
                 <text wrapMode="none" truncate fg={C.faint}>
+                  {" "}
                   {pluralize(model.totals.variables, "variable")} ·{" "}
                   {pluralize(model.totals.reads, "read")} ·{" "}
                   {pluralize(model.totals.fixes, "fix", "fixes")}
@@ -494,8 +516,6 @@ export function OverviewPanel(props: {
           title={paneTitle(4, "Findings", model.findings.length, active === "findings")}
           titleColor={paneTitleColor("findings")}
           backgroundColor={fill(C.panel)}
-          paddingLeft={1}
-          paddingRight={1}
         >
           {model.findings.length === 0 ? (
             <box height={1}>
@@ -552,8 +572,6 @@ export function OverviewPanel(props: {
           title={paneTitle(5, "Rules", model.rules.length, active === "rules")}
           titleColor={paneTitleColor("rules")}
           backgroundColor={fill(C.panel)}
-          paddingLeft={1}
-          paddingRight={1}
         >
           {model.rules.length === 0 ? (
             <box height={1}>
