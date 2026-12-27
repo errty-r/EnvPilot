@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, appendFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, appendFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -78,6 +78,44 @@ describe("engine binary", () => {
     expect(response.outcome.applied).toBe(0);
     expect(response.outcome.errors.length).toBe(1);
     expect(response.outcome.backupDir).toBeUndefined();
+  });
+
+  test("lists rules with documentation", async () => {
+    const client = new EngineClient();
+    try {
+      const rules = await client.rules();
+      expect(rules.length).toBeGreaterThanOrEqual(16);
+      const missing = rules.find((r) => r.id === "missing-local");
+      expect(missing?.title.length).toBeGreaterThan(0);
+      expect(missing?.description.length).toBeGreaterThan(0);
+      expect(missing?.defaultSeverity).toBe("warning");
+      expect(rules.some((r) => r.id === "secret-committed" && r.defaultSeverity === "error")).toBe(true);
+    } finally {
+      client.close();
+    }
+  });
+
+  test("ignores a rule for a variable and refreshes the analysis", async () => {
+    const temp = copyFixture();
+    writeFileSync(join(temp, "envpilot.toml"), "# keep this comment\nrequired = []\n");
+    const client = new EngineClient();
+    try {
+      await client.initialize();
+      const before = await client.analyze(temp);
+      expect(before.findings.some((f) => f.rule === "missing-example" && f.variable === "MISSING_VAR")).toBe(true);
+      const result = await client.ignoreRule(temp, "missing-example", "MISSING_VAR");
+      expect(result.added).toBe(true);
+      expect(result.file).toBe("envpilot.toml");
+      expect(result.entry).toBe("missing-example:MISSING_VAR");
+      expect(result.result.findings.some((f) => f.variable === "MISSING_VAR")).toBe(false);
+      const config = readFileSync(join(temp, "envpilot.toml"), "utf8");
+      expect(config).toContain("# keep this comment");
+      expect(config).toContain("missing-example:MISSING_VAR");
+      const again = await client.ignoreRule(temp, "missing-example", "MISSING_VAR");
+      expect(again.added).toBe(false);
+    } finally {
+      client.close();
+    }
   });
 
   test("rejects methods the engine does not implement", async () => {
