@@ -1,0 +1,24 @@
+# EnvPilot configuration for the EnvPilot repository itself.
+
+# Tests, fixtures and build scripts do not form the runtime environment contract.
+exclude = [
+  "fixtures",
+  "packages/cli/test",
+  "packages/engine/test",
+  "packages/tui/test",
+  "packages/config/test",
+  "scripts",
+]
+
+# The engine is configured through process environment and user config files,
+# which are not part of the CI environment contract of this repository.
+ignore = [
+  "missing-ci",
+  "missing-example:COLORFGBG",
+  "missing-example:ENVPILOT_CONFIG",
+  "missing-example:ENVPILOT_ENGINE",
+  "missing-example:ENVPILOT_TUI_BIN",
+  "missing-example:NO_COLOR",
+]
+
+[types]

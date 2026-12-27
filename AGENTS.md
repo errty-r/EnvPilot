@@ -57,6 +57,8 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   Holds `[ui] theme = "system" | <theme-id>` and `background = true | false`.
   `envpilot config path|init|show` inspects/manages it; `envpilot themes` lists
   themes. Bad values are reported as warnings and fall back to defaults.
+  `config.example.toml` is a documented sample; this repository's own analyzer
+  config is the root `envpilot.toml` (self-check: `envpilot check .` is clean).
 
 ## Non-negotiable invariants
 

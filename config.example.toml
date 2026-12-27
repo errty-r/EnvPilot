@@ -1,0 +1,11 @@
+# Sample EnvPilot user configuration.
+# Copy it to ~/.config/envpilot/config.toml (or $XDG_CONFIG_HOME/envpilot/config.toml),
+# or run `envpilot config init` to create the default file.
+
+[ui]
+# "system" follows the terminal light/dark mode. Any name from `envpilot themes`
+# can be used instead, for example "tokyo-night", "dracula" or "catppuccin-latte".
+theme = "system"
+
+# Set to false to keep your terminal background: the TUI paints no backgrounds at all.
+background = true
