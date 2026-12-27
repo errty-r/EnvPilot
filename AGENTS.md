@@ -135,57 +135,56 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   when backgrounds are enabled. Keep this split when adding renderables.
 - TUI architecture: `app.tsx` holds state, effects, commands and key handling;
   `components.tsx` renders chrome and overlays (`FooterBar`, `OverviewPanel`,
-  `PalettePanel`, `SettingsPanel`, `RuleHelpPanel`, `BulkFixPanel`,
+  `DetailsPanel`, `PalettePanel`, `SettingsPanel`, `RuleHelpPanel`, `BulkFixPanel`,
   `HelpPanel`); `lib/views.ts` has pure view models (filtering,
   sorting, files/rules/overview aggregation, palette filtering); `lib/detail.ts`
   builds detail-pane lines; `lib/editor.ts` builds `$EDITOR` commands; `lib/text.ts`
   has display-width aware `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use
   them, not `.length`, for layout math). `index.tsx` owns renderer/client lifecycle;
   `args.ts` parses `--theme`, `--[no-]background`, `--border`, `--config`, `--help`.
-- Views: `overview` (landing dashboard of separate small bordered windows:
-  `1: [Findings]` on the left; `2: [Files]` above the compact 2-column
-  `5: [Source coverage]` on the right; `3: [Variables]` (presence matrix) and
-  `4: [Rules]` side by side in the bottom row; each window has its own
-  title/border, respects the rounded/straight border setting, uses height-aware
-  budgets and shows "… more · press N" hints; severity totals live only in the
-  Status pane), `findings`, `files`, `variables`, `rules`. `1–5` jump
-  directly, `Tab` / `Shift+Tab` cycle. Each list supports `/` search (live while
-  typing, Enter applies), `o` sort cycle, `f` severity filter, `Esc` clears all
-  filters; active filters are summarized in the Filter pane.
+- Single-screen dashboard: there is **no view switching** and no separate list/detail
+  screens. The only screen is the `OverviewPanel` grid with five numbered sections:
+  `1: [Variables]` (presence matrix) top-left; `2: [Files]` top-right above the
+  compact 2-column `3: [Source coverage]`; `4: [Findings]` bottom-left; `5: [Rules]`
+  bottom-right. Each section has its own title/border, respects the rounded/straight
+  border setting, uses height-aware budgets and windows long lists around the cursor
+  (`a–b of N · ↑↓` when focused, `… N more` otherwise). `Tab` / `Shift+Tab` focus
+  panes in place (`PANES`: variables, files, findings, rules); `↑`/`k`, `↓`/`j`,
+  `Home`/`End` move the selection inside the focused pane. Number keys `1–5` and
+  view commands are intentionally absent. Search (`/` live, Enter applies) filters
+  every pane, `f` cycles the Findings severity filter, `o` cycles the focused pane's
+  sort, `Esc` clears all filters; active filters are summarized in the Filter pane.
 - Command palette: `:` or `Ctrl+P`; type to filter, ↑↓ choose, Enter run, Esc close.
-  Commands cover views, search, sort, filters, settings/theme picker, background/
+  Commands cover pane focus, search, sort, filters, settings/theme picker, background/
   border, refresh, bulk fixes, shortcuts, rule help, ignore, editor, quit. Do **not**
   add a command per theme: there are many themes, so the palette stays short and
   themes are chosen only through the Settings overlay's live-preview picker.
 - Settings overlay (palette → "Open settings & theme picker"): Theme / Border /
   Background rows; ←→ previews live (themes re-render immediately); `s` saves to
   `config.toml` via `saveAppConfig`; Enter applies for the session; Esc reverts.
-- Context keys: `Space` selects a finding with a fix (`✓` marker), `a` confirms bulk
-  apply of selected fixes or all safe fixes, `Enter` opens single fix confirmation
-  (findings), filters findings by file/rule (files/rules views), `i` ignores the
+- Context keys act on the focused pane: `Space` selects a finding with a fix (`✓`
+  marker), `a` confirms bulk apply of selected fixes or all safe fixes, `Enter` on a
+  Findings row opens single-fix confirmation when a fix exists or a read-only
+  finding details overlay otherwise, on Variables opens variable details, and on
+  Files/Rules filters Findings by that file/rule and focuses it. `i` ignores the
   selected finding (`rule:VAR`) or rule via `rule.ignore`, `e` opens the selected
   file:line in `$EDITOR` (renderer suspend/resume, `+line` / `--goto` conventions),
   `?` opens rule help when a finding/rule/variable-with-findings is selected and
-  falls back to keyboard shortcuts, `F1` always opens shortcuts. Keep the footer, help overlay
-  and palette commands in sync.
-- Chrome is full-bleed: panes are flush with the terminal edges (no outer
-  left/right margin), separated by 1-cell gaps with 1-cell inner padding. The top
-  row has two bordered `Filter` / `Status` panes (Filter shows the current view in
-  its title plus active search/kind/file/rule filters, sort and visible count and
-  grows 44–56% of the width to fit them; Status shows the project path in its title,
-  live indicator and error/warning/info counters). There is no separate header bar,
-  summary bar, tabs row or Search window: search lives in the Filter pane (active
-  input `Search: …▌` with `Filter · <view> · search` title), while the Status pane
-  shows the hint (`Type to search · Enter apply · Esc cancel`) or live match counts
-  across views. Temporary notices also appear in the Status pane (replacing stats
-  until dismissed).
-- Overview is asymmetric, not equal rows: `1: [Findings]` fills the left side of the
-  top area; the right side stacks `2: [Files]` above `5: [Source coverage]`, which
-  always uses a compact 2-column layout (at most 4 content rows + optional totals)
-  so it never dominates the grid; the bottom row holds `3: [Variables]` and
-  `4: [Rules]` side by side and gets the larger share of height. Findings has no
-  duplicate severity summary row. List views use `1: [<View>] · N` (list) and
-  `2: [Details]` (details) with `── Section ──` separators and 1-cell inner padding.
+  falls back to keyboard shortcuts, `F1` always opens shortcuts. Keep the footer,
+  help overlay and palette commands in sync.
+- Chrome is full-bleed and densely tiled: panes are flush with the terminal edges,
+  butt together with **zero gap rows/columns** (only 1-cell inner padding), and the
+  top row (height 3) sits directly above the grid with no blank line. The two top
+  panes are `Filter` (active search/kind/file/rule filters plus the focused pane's
+  sort and visible count, growing 44–56% of the width to fit; search turns it into
+  the active input with title `Filter · search`) and `Status · <path>` (live
+  indicator + error/warning/info counters, notices, or search hint/match counts).
+  There is no separate header bar, summary bar, tabs row, Search window or view
+  label. The grid splits height 50/50 between the top and bottom rows, with the
+  left column at 58% width; Source coverage stays compact (2 columns, at most 4
+  content rows) so Files gets the rest of the right column. Overlays replace the
+  old detail screens: `DetailsPanel` (finding/variable details, fix confirmation),
+  `RuleHelpPanel`, `HelpPanel`, `PalettePanel`, `SettingsPanel`, `BulkFixPanel`.
   The footer shows brand, key hints and the `theme · border · bg` status.
 - Theme/background/border switches outside Settings are session-only; persistence is
   the config file.

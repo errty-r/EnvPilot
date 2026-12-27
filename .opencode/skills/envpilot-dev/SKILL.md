@@ -54,27 +54,28 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   (`terminal-theme.ts`). When adding a theme, define every `ThemeColors` key as a
   6-digit hex color; tests in `packages/config/test` check this.
 - Border style maps to OpenTUI `"rounded"` / `"single"` via `borderStyleFor()`.
-  Minimum supported grid is 64 × 18; below that the TUI shows a "Terminal too small"
+  Minimum supported grid is 64 × 24; below that the TUI shows a "Terminal too small"
   screen. The `?` overlay lists all shortcuts; keep it in sync when adding keys.
-- The Overview dashboard (`OverviewPanel` in `components.tsx`, model from
-  `buildOverview` in `lib/views.ts`, which accepts a search query) is an asymmetric
-  grid: `1: [Findings]` large on the left; `2: [Files]` over always-compact
-  two-column `5: [Source coverage]` on the right; `3: [Variables]` and
-  `4: [Rules]` side by side at the bottom and getting the larger share of height.
-  Each window uses the configured border style, height-aware row budgets and tight
-  1-cell inner padding — keep them as distinct windows, keep Coverage compact and
-  do not duplicate severity totals inside Findings (they live in Status).
-- Chrome is full-bleed (no outer left/right margin) with two bordered top panes:
-  `Filter · <view>` (active filters/sort/visible, grows 44–56% to fit) and
-  `Status · <path>` (live + counts, notices, or search hint/match counts). There is
-  no separate Search window: `/` turns the Filter pane into the active search input
-  (`Filter · <view> · search`, `Search: …▌`) and the Status pane shows
-  `Type to search…` or `Matches  N findings · N files · N variables · N rules`.
-  List views use `1: [<View>] · N` / `2: [Details]` with `── Section ──`
-  separators and 1-cell padding; the footer carries brand, hints and
-  `theme · border · bg`. Temporary notices go to the Status pane. The command
-  palette must stay short: themes are selected in the Settings overlay, never as
-  one palette command per theme.
+- EnvPilot is a **single-screen dashboard**: no view switching, no separate
+  list/detail screens, no `1–5` view keys. `OverviewPanel` in `components.tsx`
+  (model from `buildOverview(..., query, options)` in `lib/views.ts`) tiles five
+  numbered sections: `1: [Variables]` top-left; `2: [Files]` top-right over the
+  always-compact two-column `3: [Source coverage]`; `4: [Findings]` bottom-left;
+  `5: [Rules]` bottom-right. Top/bottom rows split height 50/50; the left column
+  is 58% wide. Panes butt together with zero gaps (1-cell inner padding only) and
+  long lists window around the selection (`a–b of N · ↑↓`). `Tab`/`Shift+Tab` focus
+  panes in place (`PANES`), arrows move selection. Keep Coverage compact and do not
+  duplicate severity totals inside Findings (they live in Status).
+- Chrome is full-bleed with two adjacent bordered top panes: `Filter` (active
+  filters + focused pane's sort/visible, grows 44–56% to fit) and `Status · <path>`
+  (live + counts, notices, or search hint/match counts). No separate Search window:
+  `/` turns Filter into the active input (`Filter · search`, `Search: …▌`) and
+  Status shows `Type to search…` or `Matches  N findings · N files · N variables ·
+  N rules`. Overlays (`DetailsPanel` for finding/variable details and fix
+  confirmation, rule help, help, palette, settings, bulk fix) replace the old
+  detail screens. Footer carries brand, hints and `theme · border · bg`; notices go
+  to Status. The command palette must stay short: no per-view entries and no
+  command per theme (themes live in the Settings overlay).
 - TUI layout math uses `packages/tui/src/lib/text.ts` (`truncate`, `padEnd`,
   `wrapText`, `pluralize`) so CJK/emoji/combining text stays aligned. Headless UI
   tests in `packages/tui/test/app.test.tsx` use `@opentui/react/test-utils` with a
