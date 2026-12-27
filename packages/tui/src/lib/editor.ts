@@ -11,7 +11,11 @@ const COLON_EDITORS = new Set(["subl", "sublime_text", "zed", "zeditor"]);
  * Returns a shell command suitable for `sh -c` that opens `filePath` at `line`
  * in `editor` (which may contain arguments, e.g. `code --wait`).
  */
-export function buildEditorCommand(editor: string | undefined, filePath: string, line?: number): string {
+export function buildEditorCommand(
+  editor: string | undefined,
+  filePath: string,
+  line?: number,
+): string {
   const trimmed = (editor ?? "").trim() || "vi";
   const base = (trimmed.split(/\s+/)[0] ?? "vi").split("/").pop() ?? "vi";
   const quotedPath = shellQuote(filePath);

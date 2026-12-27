@@ -1,0 +1,466 @@
+import { spawnSync } from "node:child_process";
+import { resolve as resolvePath } from "node:path";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import type { CliRenderer } from "@opentui/core";
+import { SYSTEM_THEME_ID, nextThemeId, resolveThemeSafe } from "@envpilot/config";
+import type { AnalysisResult, EngineClient, Finding, Fix } from "@envpilot/engine";
+import type { Notice } from "../components";
+import { buildCommands } from "../app/commands";
+import type { AppCommand, Overlay } from "../app/types";
+import { buildFindingDetail, buildVariableDetail, type Seg } from "../lib/detail";
+import { buildEditorCommand } from "../lib/editor";
+import { filterPalette } from "../lib/views";
+import type { AppearanceState } from "./use-appearance";
+import type { DashboardState } from "./use-dashboard";
+import type { NoticeState } from "./use-notice";
+
+export interface ActionsDeps {
+  root: string;
+  client: EngineClient;
+  renderer: CliRenderer;
+  width: number;
+  result: AnalysisResult | null;
+  setResult: Dispatch<SetStateAction<AnalysisResult | null>>;
+  dashboard: DashboardState;
+  appearance: AppearanceState;
+  notice: NoticeState;
+  onQuit: () => void;
+}
+
+export function useAppActions({
+  root,
+  client,
+  renderer,
+  width,
+  result,
+  setResult,
+  dashboard,
+  appearance,
+  notice,
+  onQuit,
+}: ActionsDeps) {
+  const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const { colors: C, themeId, background, border, systemMode, terminalPalette } = appearance;
+  const { setThemeId, setBackground, setBorder } = appearance;
+  const { setNotice, setInfo, setGood, setWarn, setBad } = notice;
+  const {
+    activePane,
+    search,
+    selectedFixes,
+    findings,
+    currentFinding,
+    currentVariable,
+    currentFile,
+    currentRule,
+    setActivePane,
+    setSelected,
+    setSelectedFixes,
+    setFileFilter,
+    setRuleFilter,
+    setSearchDraft,
+    setSearchOpen,
+    clearFilters,
+    cycleFilters,
+    cycleSort,
+    cyclePane,
+  } = dashboard;
+
+  const toggleBackground = () => {
+    const next = !background;
+    setBackground(next);
+    setInfo(next ? "Background: on" : "Background: off (transparent terminal)");
+  };
+
+  const cycleBorder = () => {
+    const next = border === "rounded" ? "straight" : "rounded";
+    setBorder(next);
+    setInfo(`Border: ${next}`);
+  };
+
+  const applyTheme = (next: string, tone: Notice["tone"] = "info") => {
+    setThemeId(next);
+    const label = resolveThemeSafe(next, systemMode, terminalPalette).name;
+    setNotice({
+      text: next === SYSTEM_THEME_ID ? `Theme: ${label} (follows terminal)` : `Theme: ${label}`,
+      tone,
+    });
+  };
+
+  const refresh = async () => {
+    setNotice({ text: "Refreshing…", tone: "info" });
+    try {
+      const fresh = await client.analyze(root);
+      setResult(fresh);
+      setNotice({ text: "Updated", tone: "success" });
+    } catch (err) {
+      setNotice({
+        text: `Error: ${err instanceof Error ? err.message : String(err)}`,
+        tone: "error",
+      });
+    }
+  };
+
+  const openPrimaryAction = () => {
+    if (!result) return;
+    if (activePane === "coverage") return;
+    if (activePane === "findings" && currentFinding) {
+      const fix = result.fixes.find((candidate) => candidate.id === currentFinding.fixId);
+      setNotice(null);
+      if (fix) {
+        setOverlay({ kind: "fix", fixId: fix.id, busy: false });
+      } else {
+        setOverlay({
+          kind: "details",
+          title: `Finding · ${currentFinding.rule}`,
+          lines: buildFindingDetail(
+            currentFinding,
+            undefined,
+            root,
+            Math.max(24, width - 4),
+            false,
+            C,
+          ),
+        });
+      }
+      return;
+    }
+    if (activePane === "variables" && currentVariable) {
+      setNotice(null);
+      setOverlay({
+        kind: "details",
+        title: `Variable · ${currentVariable.name}`,
+        lines: buildVariableDetail(currentVariable, findings, Math.max(24, width - 4), C),
+      });
+      return;
+    }
+    if (activePane === "files" && currentFile) {
+      setFileFilter(currentFile.path);
+      setRuleFilter(null);
+      setActivePane("findings");
+      setSelected(0);
+      setNotice(null);
+      return;
+    }
+    if (activePane === "rules" && currentRule) {
+      setRuleFilter(currentRule.id);
+      setFileFilter(null);
+      setActivePane("findings");
+      setSelected(0);
+      setNotice(null);
+    }
+  };
+
+  const applyFixDialog = async () => {
+    if (overlay?.kind !== "fix" || overlay.busy) return;
+    const current = overlay;
+    setOverlay({ ...current, busy: true, error: undefined });
+    try {
+      const response = await client.applyFixes(root, [current.fixId], true);
+      setResult(response.result);
+      setOverlay(null);
+      const outcome = response.outcome;
+      if (outcome.errors.length > 0) {
+        setBad(`Error: ${outcome.errors[0]}`);
+      } else {
+        setGood(
+          `Applied: ${outcome.files.join(", ") || "—"}${outcome.backupDir ? " · backup created" : ""}`,
+        );
+      }
+    } catch (err) {
+      setOverlay({
+        ...current,
+        busy: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  const openBulkApply = () => {
+    if (!result) return;
+    setNotice(null);
+    const selectedIds = [...selectedFixes].filter((id) =>
+      result.fixes.some((fix) => fix.id === id),
+    );
+    const safeIds = result.fixes.filter((fix) => fix.safety === "safe").map((fix) => fix.id);
+    const ids = selectedIds.length > 0 ? selectedIds : safeIds;
+    if (ids.length === 0) {
+      setWarn("No safe fixes to apply — select fixes with Space");
+      return;
+    }
+    const titles = ids
+      .map((id) => result.fixes.find((fix) => fix.id === id)?.title)
+      .filter((title): title is string => Boolean(title));
+    setOverlay({ kind: "bulk", ids, titles, busy: false });
+  };
+
+  const applyBulk = async () => {
+    if (overlay?.kind !== "bulk" || overlay.busy) return;
+    const current = overlay;
+    setOverlay({ ...current, busy: true, error: undefined });
+    try {
+      const response = await client.applyFixes(root, current.ids, true);
+      setResult(response.result);
+      setSelectedFixes(new Set());
+      setOverlay(null);
+      const outcome = response.outcome;
+      if (outcome.errors.length > 0) {
+        setBad(`Error: ${outcome.errors[0]}`);
+      } else {
+        setGood(
+          `Applied ${outcome.applied} ${outcome.applied === 1 ? "fix" : "fixes"}: ${outcome.files.join(", ") || "—"}${outcome.backupDir ? " · backup created" : ""}`,
+        );
+      }
+    } catch (err) {
+      setOverlay({
+        ...current,
+        busy: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  const toggleSelectFix = () => {
+    if (!currentFinding) return;
+    if (!currentFinding.fixId) {
+      setInfo("This finding has no automatic fix to select");
+      return;
+    }
+    const id = currentFinding.fixId;
+    const next = new Set(selectedFixes);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelectedFixes(next);
+    setInfo(
+      next.size > 0
+        ? `${next.size} ${next.size === 1 ? "fix" : "fixes"} selected — press a to apply`
+        : "Fix selection cleared",
+    );
+  };
+
+  const ignoreSelected = async () => {
+    let rule: string | undefined;
+    let variable: string | undefined;
+    if (activePane === "findings" && currentFinding) {
+      rule = currentFinding.rule;
+      variable = currentFinding.variable;
+    } else if (activePane === "rules" && currentRule) {
+      rule = currentRule.id;
+    }
+    if (!rule) {
+      setWarn("Select a finding or a rule to ignore");
+      return;
+    }
+    setInfo("Updating ignore list…");
+    try {
+      const outcome = await client.ignoreRule(root, rule, variable);
+      setResult(outcome.result);
+      setGood(
+        outcome.added
+          ? `Ignored ${outcome.entry} in ${outcome.file}`
+          : `${outcome.entry} is already ignored in ${outcome.file}`,
+      );
+    } catch (err) {
+      setBad(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const openInEditor = async () => {
+    let file: string | undefined;
+    let line: number | undefined;
+    if (activePane === "findings" && currentFinding) {
+      file = currentFinding.file;
+      line = currentFinding.line;
+    } else if (activePane === "files" && currentFile) {
+      file = currentFile.path;
+    } else if (activePane === "variables" && currentVariable) {
+      const location = currentVariable.occurrences[0] ?? currentVariable.reads[0];
+      if (location) {
+        file = location.file;
+        line = location.line;
+      }
+    }
+    if (!file) {
+      setWarn("Nothing to open here");
+      return;
+    }
+    const editor = process.env.VISUAL || process.env.EDITOR;
+    const command = buildEditorCommand(editor, resolvePath(root, file), line);
+    try {
+      await renderer.suspend();
+    } catch {
+      // Suspension is best-effort; the editor still gets the terminal.
+    }
+    let status: number | null = null;
+    try {
+      const child = spawnSync("sh", ["-c", command], { stdio: "inherit" });
+      status = child.status;
+    } catch (err) {
+      setBad(`Could not start editor: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    try {
+      await renderer.resume();
+    } catch {
+      // Renderer may already be resuming.
+    }
+    try {
+      const fresh = await client.analyze(root);
+      setResult(fresh);
+    } catch {
+      // Keep the previous result if re-analysis fails.
+    }
+    if (status === 0 || status === null) {
+      setInfo(`Opened ${file}${line !== undefined ? `:${line}` : ""} in ${editor?.trim() || "vi"}`);
+    } else if (status !== null) {
+      setBad(`Editor exited with status ${status}`);
+    }
+  };
+
+  const openSettings = () => {
+    setNotice(null);
+    setOverlay({
+      kind: "settings",
+      row: 0,
+      original: { theme: themeId, background, border },
+    });
+  };
+
+  const openPalette = () => {
+    setNotice(null);
+    setOverlay({ kind: "palette", query: "", index: 0 });
+  };
+
+  const openRuleHelp = (ruleId?: string) => {
+    let target = ruleId;
+    if (!target && activePane === "findings" && currentFinding) target = currentFinding.rule;
+    if (!target && activePane === "rules" && currentRule) target = currentRule.id;
+    if (!target && activePane === "variables" && currentVariable) {
+      target = findings.find((finding) => finding.variable === currentVariable.name)?.rule;
+    }
+    setNotice(null);
+    if (target) setOverlay({ kind: "ruleHelp", ruleId: target });
+    else setOverlay({ kind: "help" });
+  };
+
+  // Close fix confirmation dialogs when the underlying fixes changed on disk.
+  useEffect(() => {
+    if (!overlay || !result) return;
+    if ((overlay.kind === "fix" || overlay.kind === "bulk") && overlay.busy) return;
+    if (overlay.kind === "fix" && !result.fixes.some((fix) => fix.id === overlay.fixId)) {
+      // Close stale dialogs when a watcher refresh removed the underlying fix.
+      // oxlint-disable-next-line react/set-state-in-effect
+      setOverlay(null);
+      setNotice({ text: "Files changed — this fix is no longer available", tone: "warning" });
+    } else if (
+      overlay.kind === "bulk" &&
+      overlay.ids.some((id) => !result.fixes.some((fix) => fix.id === id))
+    ) {
+      // oxlint-disable-next-line react/set-state-in-effect
+      setOverlay(null);
+      setNotice({
+        text: "Files changed — selected fixes are no longer available",
+        tone: "warning",
+      });
+    }
+  }, [overlay, result, setNotice]);
+
+  const commands: AppCommand[] = result
+    ? buildCommands({
+        cyclePane,
+        openSearch: () => {
+          setSearchDraft(search);
+          setSearchOpen(true);
+        },
+        cycleFilters,
+        cycleSort,
+        clearFilters,
+        openSettings,
+        toggleBackground,
+        cycleBorder,
+        nextTheme: () => applyTheme(nextThemeId(themeId)),
+        refresh: () => {
+          setOverlay(null);
+          void refresh();
+        },
+        applySelectedFixes: () => {
+          setOverlay(null);
+          openBulkApply();
+        },
+        openShortcuts: () => setOverlay({ kind: "help" }),
+        openRuleHelp,
+        ignoreSelected: () => {
+          setOverlay(null);
+          void ignoreSelected();
+        },
+        openInEditor: () => {
+          setOverlay(null);
+          void openInEditor();
+        },
+        quit: onQuit,
+      })
+    : [];
+  const paletteCommands = overlay?.kind === "palette" ? filterPalette(commands, overlay.query) : [];
+
+  const dialogOverlay = overlay?.kind === "fix" ? overlay : null;
+  const dialogFix: Fix | undefined =
+    dialogOverlay && result
+      ? result.fixes.find((fix) => fix.id === dialogOverlay.fixId)
+      : currentFinding?.fixId
+        ? result?.fixes.find((fix) => fix.id === currentFinding.fixId)
+        : undefined;
+  const dialogFinding =
+    dialogOverlay && result
+      ? findings.find((finding) => finding.fixId === dialogOverlay.fixId)
+      : undefined;
+  const fixFinding: Finding | undefined =
+    overlay?.kind === "fix" && dialogFix
+      ? (dialogFinding ?? {
+          rule: dialogFix.rule,
+          severity: "warning",
+          message: dialogFix.title,
+          file: dialogFix.file,
+          line: dialogFix.line,
+          fixId: dialogFix.id,
+        })
+      : undefined;
+  const fixActionLine: Seg[] =
+    overlay?.kind === "fix" && overlay.busy
+      ? [{ text: "Applying…", color: C.yellow }]
+      : [
+          { text: "[y]", color: C.green },
+          { text: " Apply   ", color: C.text },
+          { text: "[n]", color: C.red },
+          { text: " Cancel", color: C.text },
+        ];
+  const fixLines: Seg[][] | null =
+    fixFinding && dialogFix
+      ? [
+          ...buildFindingDetail(fixFinding, dialogFix, root, Math.max(24, width - 4), true, C),
+          [],
+          fixActionLine,
+        ]
+      : null;
+
+  return {
+    overlay,
+    setOverlay,
+    fixLines,
+    commands,
+    paletteCommands,
+    toggleBackground,
+    cycleBorder,
+    applyTheme,
+    refresh,
+    openPrimaryAction,
+    applyFixDialog,
+    openBulkApply,
+    applyBulk,
+    toggleSelectFix,
+    ignoreSelected,
+    openInEditor,
+    openSettings,
+    openPalette,
+    openRuleHelp,
+  };
+}
+
+export type ActionsState = ReturnType<typeof useAppActions>;

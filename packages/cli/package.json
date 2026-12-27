@@ -1,13 +1,13 @@
 {
   "name": "@envpilot/cli",
   "version": "0.1.0",
-  "type": "module",
   "bin": {
     "envpilot": "./src/index.ts"
   },
+  "type": "module",
   "dependencies": {
+    "@envpilot/config": "workspace:*",
     "@envpilot/engine": "workspace:*",
-    "commander": "^15.1.0",
-    "@envpilot/config": "workspace:*"
+    "commander": "^15.1.0"
   }
 }

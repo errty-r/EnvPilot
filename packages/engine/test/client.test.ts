@@ -51,7 +51,10 @@ describe("engine binary", () => {
       code: true,
       dockerfile: false,
     });
-    expect(result.fixes.map((f) => f.rule).sort()).toEqual(["missing-example", "missing-local"]);
+    expect(result.fixes.map((f) => f.rule).toSorted()).toEqual([
+      "missing-example",
+      "missing-local",
+    ]);
     // Findings reference fixes.
     for (const finding of result.findings) {
       if (finding.fixId) {
@@ -96,7 +99,9 @@ describe("engine binary", () => {
       expect(missing?.title.length).toBeGreaterThan(0);
       expect(missing?.description.length).toBeGreaterThan(0);
       expect(missing?.defaultSeverity).toBe("warning");
-      expect(rules.some((r) => r.id === "secret-committed" && r.defaultSeverity === "error")).toBe(true);
+      expect(rules.some((r) => r.id === "secret-committed" && r.defaultSeverity === "error")).toBe(
+        true,
+      );
     } finally {
       client.close();
     }
@@ -109,7 +114,9 @@ describe("engine binary", () => {
     try {
       await client.initialize();
       const before = await client.analyze(temp);
-      expect(before.findings.some((f) => f.rule === "missing-example" && f.variable === "MISSING_VAR")).toBe(true);
+      expect(
+        before.findings.some((f) => f.rule === "missing-example" && f.variable === "MISSING_VAR"),
+      ).toBe(true);
       const result = await client.ignoreRule(temp, "missing-example", "MISSING_VAR");
       expect(result.added).toBe(true);
       expect(result.file).toBe("envpilot.toml");
@@ -134,32 +141,31 @@ describe("engine binary", () => {
     }
   });
 
-  test(
-    "watch emits analysis.updated after a source file changes",
-    async () => {
-      const temp = copyFixture();
-      const client = new EngineClient();
-      try {
-        await client.initialize();
-        await client.analyze(temp);
-        const updated = new Promise<AnalysisResult>((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error("watch notification timed out")), 8000);
-          client.on("analysis.updated", (payload) => {
-            const result = payload as AnalysisResult;
-            if (result.variables.some((v) => v.name === "NEW_VAR_AFTER_WATCH")) {
-              clearTimeout(timer);
-              resolve(result);
-            }
-          });
+  test("watch emits analysis.updated after a source file changes", async () => {
+    const temp = copyFixture();
+    const client = new EngineClient();
+    try {
+      await client.initialize();
+      await client.analyze(temp);
+      const updated = new Promise<AnalysisResult>((finish, reject) => {
+        const timer = setTimeout(() => reject(new Error("watch notification timed out")), 8000);
+        client.on("analysis.updated", (payload) => {
+          const result = payload as AnalysisResult;
+          if (result.variables.some((v) => v.name === "NEW_VAR_AFTER_WATCH")) {
+            clearTimeout(timer);
+            finish(result);
+          }
         });
-        await client.startWatch(temp);
-        appendFileSync(join(temp, "src", "app.ts"), "\nconsole.log(process.env.NEW_VAR_AFTER_WATCH);\n");
-        const result = await updated;
-        expect(result.variables.some((v) => v.name === "NEW_VAR_AFTER_WATCH")).toBe(true);
-      } finally {
-        client.close();
-      }
-    },
-    15000,
-  );
+      });
+      await client.startWatch(temp);
+      appendFileSync(
+        join(temp, "src", "app.ts"),
+        "\nconsole.log(process.env.NEW_VAR_AFTER_WATCH);\n",
+      );
+      const result = await updated;
+      expect(result.variables.some((v) => v.name === "NEW_VAR_AFTER_WATCH")).toBe(true);
+    } finally {
+      client.close();
+    }
+  }, 15000);
 });

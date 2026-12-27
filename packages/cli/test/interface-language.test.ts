@@ -1,17 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..", "..", "..");
-const uiSources = [
-  "packages/cli/src/index.ts",
-  "packages/cli/src/format.ts",
-  "packages/tui/src/app.tsx",
-  "packages/tui/src/index.tsx",
-  "packages/tui/src/args.ts",
-  "packages/config/src/app-config.ts",
-  "packages/config/src/themes.ts",
-];
+function sourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) out.push(...sourceFiles(full));
+    else if (/\.(ts|tsx)$/.test(entry)) out.push(relative(root, full));
+  }
+  return out;
+}
+
+const uiSources = ["cli", "config", "engine", "tui"].flatMap((name) =>
+  sourceFiles(resolve(root, "packages", name, "src")),
+);
 const engineSources = [
   "crates/envpilot-core/src/lib.rs",
   "crates/envpilot-core/src/fix.rs",

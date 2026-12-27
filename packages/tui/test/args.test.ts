@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseTuiArgs } from "../src/args";
+import { parseTuiArgs } from "../src/lib/args";
 
 describe("TUI argument parser", () => {
   test("defaults to the current directory", () => {

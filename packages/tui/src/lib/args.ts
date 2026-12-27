@@ -24,7 +24,12 @@ t next theme, b toggle background, s toggle border style, ? help, r refresh, q q
 
 class ArgError extends Error {}
 
-function valueFor(argv: string[], index: number, flag: string, inline?: string): { value: string; next: number } {
+function valueFor(
+  argv: string[],
+  index: number,
+  flag: string,
+  inline?: string,
+): { value: string; next: number } {
   if (inline !== undefined) {
     if (inline.length === 0) throw new ArgError(`${flag} requires a value`);
     return { value: inline, next: index };
@@ -69,7 +74,9 @@ export function parseTuiArgs(argv: string[], cwd: string = process.cwd()): Parse
       const { value, next } = valueFor(argv, i, "--theme", inline);
       i = next;
       if (!isThemeId(value)) {
-        throw new ArgError(`unknown theme "${value}". Run \`envpilot themes\` to list available themes.`);
+        throw new ArgError(
+          `unknown theme "${value}". Run \`envpilot themes\` to list available themes.`,
+        );
       }
       result.theme = value;
       continue;

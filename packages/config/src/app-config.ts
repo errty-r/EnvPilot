@@ -110,7 +110,9 @@ export function loadAppConfig(options: LoadAppConfigOptions = {}): LoadedAppConf
       }
     }
   } catch (error) {
-    warnings.push(`config: cannot parse ${path}: ${error instanceof Error ? error.message : String(error)}`);
+    warnings.push(
+      `config: cannot parse ${path}: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 
   return { config, path, exists: true, warnings };

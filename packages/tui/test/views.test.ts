@@ -25,14 +25,49 @@ function finding(partial: Partial<Finding> & Pick<Finding, "rule" | "severity">)
 }
 
 const findings: Finding[] = [
-  finding({ rule: "missing-local", severity: "warning", variable: "NODE_ENV", file: ".env.example", line: 4 }),
-  finding({ rule: "invalid-format", severity: "error", variable: "PORT", file: ".env.local", line: 1 }),
-  finding({ rule: "weak-default", severity: "warning", variable: "DB_PASSWORD", file: ".env.example", line: 3 }),
-  finding({ rule: "missing-example", severity: "warning", variable: "API_URL", file: "src/app.ts", line: 2, fixId: "fix1" }),
-  finding({ rule: "dynamic-access", severity: "info", variable: undefined, file: "src/env.ts", line: 7 }),
+  finding({
+    rule: "missing-local",
+    severity: "warning",
+    variable: "NODE_ENV",
+    file: ".env.example",
+    line: 4,
+  }),
+  finding({
+    rule: "invalid-format",
+    severity: "error",
+    variable: "PORT",
+    file: ".env.local",
+    line: 1,
+  }),
+  finding({
+    rule: "weak-default",
+    severity: "warning",
+    variable: "DB_PASSWORD",
+    file: ".env.example",
+    line: 3,
+  }),
+  finding({
+    rule: "missing-example",
+    severity: "warning",
+    variable: "API_URL",
+    file: "src/app.ts",
+    line: 2,
+    fixId: "fix1",
+  }),
+  finding({
+    rule: "dynamic-access",
+    severity: "info",
+    variable: undefined,
+    file: "src/env.ts",
+    line: 7,
+  }),
 ];
 
-function variable(name: string, presence: VariableReport["presence"], valueType: VariableReport["valueType"] = "string"): VariableReport {
+function variable(
+  name: string,
+  presence: VariableReport["presence"],
+  valueType: VariableReport["valueType"] = "string",
+): VariableReport {
   return {
     name,
     valueType,
@@ -46,12 +81,27 @@ function variable(name: string, presence: VariableReport["presence"], valueType:
 const variables: VariableReport[] = [
   variable("PORT", { example: true, local: true, ci: false, compose: false, code: true }, "port"),
   variable("API_URL", { example: true, local: false, ci: true, compose: true, code: true }, "url"),
-  variable("NODE_ENV", { example: true, local: false, ci: true, compose: false, code: true }, { enum: ["development", "production"] }),
-  variable("DB_PASSWORD", { example: true, local: false, ci: false, compose: true, code: true }, "string"),
+  variable(
+    "NODE_ENV",
+    { example: true, local: false, ci: true, compose: false, code: true },
+    { enum: ["development", "production"] },
+  ),
+  variable(
+    "DB_PASSWORD",
+    { example: true, local: false, ci: false, compose: true, code: true },
+    "string",
+  ),
 ];
 
 const fixes: Fix[] = [
-  { id: "fix1", rule: "missing-example", title: "Add API_URL", file: ".env.example", safety: "review", edits: [{ start: 0, end: 0, newText: "API_URL=\n" }] },
+  {
+    id: "fix1",
+    rule: "missing-example",
+    title: "Add API_URL",
+    file: ".env.example",
+    safety: "review",
+    edits: [{ start: 0, end: 0, newText: "API_URL=\n" }],
+  },
 ];
 
 function result(): AnalysisResult {
@@ -59,7 +109,16 @@ function result(): AnalysisResult {
     protocolVersion: 1,
     engineVersion: "0.1.0",
     root: "/tmp/project",
-    summary: { errors: 1, warnings: 3, infos: 1, variables: 4, files: 2, reads: 4, fixes: 1, dynamicAccess: 1 },
+    summary: {
+      errors: 1,
+      warnings: 3,
+      infos: 1,
+      variables: 4,
+      files: 2,
+      reads: 4,
+      fixes: 1,
+      dynamicAccess: 1,
+    },
     findings,
     variables,
     files: [
@@ -72,10 +131,38 @@ function result(): AnalysisResult {
 }
 
 const catalog: RuleInfo[] = [
-  { id: "missing-local", title: "Missing locally", description: "desc", category: "env", defaultSeverity: "warning", hint: "hint" },
-  { id: "invalid-format", title: "Invalid format", description: "desc", category: "types", defaultSeverity: "error", hint: "hint" },
-  { id: "weak-default", title: "Weak default", description: "desc", category: "security", defaultSeverity: "warning", hint: "hint" },
-  { id: "compose-unset", title: "Compose unset", description: "desc", category: "compose", defaultSeverity: "warning", hint: "hint" },
+  {
+    id: "missing-local",
+    title: "Missing locally",
+    description: "desc",
+    category: "env",
+    defaultSeverity: "warning",
+    hint: "hint",
+  },
+  {
+    id: "invalid-format",
+    title: "Invalid format",
+    description: "desc",
+    category: "types",
+    defaultSeverity: "error",
+    hint: "hint",
+  },
+  {
+    id: "weak-default",
+    title: "Weak default",
+    description: "desc",
+    category: "security",
+    defaultSeverity: "warning",
+    hint: "hint",
+  },
+  {
+    id: "compose-unset",
+    title: "Compose unset",
+    description: "desc",
+    category: "compose",
+    defaultSeverity: "warning",
+    hint: "hint",
+  },
 ];
 
 describe("search and filtering helpers", () => {
@@ -87,44 +174,81 @@ describe("search and filtering helpers", () => {
   });
 
   test("filterFindings combines severity, search, file and rule filters", () => {
-    expect(filterFindings(findings, { severity: "all", search: "", file: null, rule: null })).toHaveLength(5);
-    expect(filterFindings(findings, { severity: "warning", search: "", file: null, rule: null })).toHaveLength(3);
     expect(
-      filterFindings(findings, { severity: "all", search: "password", file: null, rule: null }).map((f) => f.variable),
+      filterFindings(findings, { severity: "all", search: "", file: null, rule: null }),
+    ).toHaveLength(5);
+    expect(
+      filterFindings(findings, { severity: "warning", search: "", file: null, rule: null }),
+    ).toHaveLength(3);
+    expect(
+      filterFindings(findings, { severity: "all", search: "password", file: null, rule: null }).map(
+        (f) => f.variable,
+      ),
     ).toEqual(["DB_PASSWORD"]);
     expect(
-      filterFindings(findings, { severity: "all", search: "", file: "src/app.ts", rule: null }).map((f) => f.rule),
+      filterFindings(findings, { severity: "all", search: "", file: "src/app.ts", rule: null }).map(
+        (f) => f.rule,
+      ),
     ).toEqual(["missing-example"]);
     expect(
-      filterFindings(findings, { severity: "all", search: "api", file: null, rule: "missing-example" }).length,
+      filterFindings(findings, {
+        severity: "all",
+        search: "api",
+        file: null,
+        rule: "missing-example",
+      }).length,
     ).toBe(1);
   });
 
   test("sortFindings supports severity, file, rule and variable orders", () => {
     expect(sortFindings(findings, "severity").map((f) => f.severity)).toEqual([
-      "error", "warning", "warning", "warning", "info",
+      "error",
+      "warning",
+      "warning",
+      "warning",
+      "info",
     ]);
     expect(sortFindings(findings, "file").map((f) => `${f.file}:${f.line}`)).toEqual([
-      ".env.example:3", ".env.example:4", ".env.local:1", "src/app.ts:2", "src/env.ts:7",
+      ".env.example:3",
+      ".env.example:4",
+      ".env.local:1",
+      "src/app.ts:2",
+      "src/env.ts:7",
     ]);
     expect(sortFindings(findings, "rule").map((f) => f.rule)).toEqual([
-      "dynamic-access", "invalid-format", "missing-example", "missing-local", "weak-default",
+      "dynamic-access",
+      "invalid-format",
+      "missing-example",
+      "missing-local",
+      "weak-default",
     ]);
     expect(sortFindings(findings, "variable").map((f) => f.variable)).toEqual([
-      undefined, "API_URL", "DB_PASSWORD", "NODE_ENV", "PORT",
+      undefined,
+      "API_URL",
+      "DB_PASSWORD",
+      "NODE_ENV",
+      "PORT",
     ]);
   });
 
   test("sortVariables supports name, severity and type orders with search", () => {
     expect(sortVariables(variables, findings, "", "name").map((v) => v.name)).toEqual([
-      "API_URL", "DB_PASSWORD", "NODE_ENV", "PORT",
+      "API_URL",
+      "DB_PASSWORD",
+      "NODE_ENV",
+      "PORT",
     ]);
     expect(sortVariables(variables, findings, "", "severity").map((v) => v.name)).toEqual([
-      "PORT", "NODE_ENV", "DB_PASSWORD", "API_URL",
+      "PORT",
+      "NODE_ENV",
+      "DB_PASSWORD",
+      "API_URL",
     ]);
-    expect(sortVariables(variables, findings, "", "type").map((v) => v.valueType === null ? "" : typeof v.valueType === "string" ? v.valueType : "enum")).toEqual([
-      "enum", "port", "string", "url",
-    ]);
+    expect(
+      sortVariables(variables, findings, "", "type").map((v) =>
+        v.valueType === null ? "" : typeof v.valueType === "string" ? v.valueType : "enum",
+      ),
+    ).toEqual(["enum", "port", "string", "url"]);
     expect(sortVariables(variables, findings, "port", "name").map((v) => v.name)).toEqual(["PORT"]);
   });
 
@@ -155,7 +279,12 @@ describe("search and filtering helpers", () => {
 describe("derived views", () => {
   test("buildFileItems merges config files and finding-only files with severity counts", () => {
     const items = buildFileItems(result());
-    expect(items.map((f) => f.path)).toEqual([".env.example", ".env.local", "src/app.ts", "src/env.ts"]);
+    expect(items.map((f) => f.path)).toEqual([
+      ".env.example",
+      ".env.local",
+      "src/app.ts",
+      "src/env.ts",
+    ]);
     const env = items.find((f) => f.path === ".env.example")!;
     expect(env.kind).toBe("dotenv-example");
     expect(env.errors).toBe(0);
@@ -226,7 +355,13 @@ describe("derived views", () => {
     expect(coverage.code).toBe(4);
     expect(coverage.ci).toBe(2);
     expect(coverage.compose).toBe(2);
-    expect(overview.totals).toEqual({ variables: 4, files: 2, reads: 4, fixes: 1, dynamicAccess: 1 });
+    expect(overview.totals).toEqual({
+      variables: 4,
+      files: 2,
+      reads: 4,
+      fixes: 1,
+      dynamicAccess: 1,
+    });
   });
 
   test("buildOverview options filter and sort panes independently", () => {
@@ -269,7 +404,9 @@ describe("editor invocation", () => {
   test("builds editor commands for terminal editors and GUI editors", () => {
     expect(buildEditorCommand("vim", "/tmp/a.ts", 12)).toBe("vim +12 '/tmp/a.ts'");
     expect(buildEditorCommand("nvim", "/tmp/a b.ts")).toBe("nvim '/tmp/a b.ts'");
-    expect(buildEditorCommand("code --wait", "/tmp/a.ts", 12)).toBe("code --wait --goto '/tmp/a.ts:12'");
+    expect(buildEditorCommand("code --wait", "/tmp/a.ts", 12)).toBe(
+      "code --wait --goto '/tmp/a.ts:12'",
+    );
     expect(buildEditorCommand("cursor", "/tmp/a.ts", 3)).toBe("cursor --goto '/tmp/a.ts:3'");
     expect(buildEditorCommand("subl", "/tmp/a.ts", 3)).toBe("subl '/tmp/a.ts:3'");
     expect(buildEditorCommand("", "/tmp/a.ts", 1)).toBe("vi +1 '/tmp/a.ts'");

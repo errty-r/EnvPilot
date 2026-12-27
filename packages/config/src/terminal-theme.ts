@@ -48,9 +48,13 @@ export function parseColor(input: string | null | undefined): Rgb | null {
   };
 }
 
+function channel(value: number): string {
+  return Math.max(0, Math.min(255, Math.round(value)))
+    .toString(16)
+    .padStart(2, "0");
+}
+
 export function rgbToHex(color: Rgb): string {
-  const channel = (v: number) =>
-    Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
   return `#${channel(color.r)}${channel(color.g)}${channel(color.b)}`;
 }
 
@@ -90,7 +94,9 @@ function paletteForeground(palette: TerminalPalette | null | undefined): string 
 }
 
 /** Infers light/dark mode from the terminal background color. */
-export function modeFromTerminalPalette(palette: TerminalPalette | null | undefined): ThemeMode | null {
+export function modeFromTerminalPalette(
+  palette: TerminalPalette | null | undefined,
+): ThemeMode | null {
   return modeFromBackground(paletteBackground(palette));
 }
 
@@ -109,12 +115,7 @@ export function resolveSystemMode(input: {
   rendererMode?: ThemeMode | null;
   fallback?: ThemeMode | null;
 }): ThemeMode {
-  return (
-    modeFromTerminalPalette(input.palette) ??
-    input.rendererMode ??
-    input.fallback ??
-    "dark"
-  );
+  return modeFromTerminalPalette(input.palette) ?? input.rendererMode ?? input.fallback ?? "dark";
 }
 
 const FALLBACK_WITH_PALETTE_LENGTH = 8;
@@ -186,9 +187,7 @@ export function themeFromTerminalPalette(
   const surface = (t: number) => mix(background, foreground, t);
   const selectedBase = mix(background, blue, dark ? 0.3 : 0.22);
   const selected =
-    colorDistance(selectedBase, background) >= 30
-      ? selectedBase
-      : surface(dark ? 0.22 : 0.16);
+    colorDistance(selectedBase, background) >= 30 ? selectedBase : surface(dark ? 0.22 : 0.16);
 
   return {
     bg: rgbToHex(background),

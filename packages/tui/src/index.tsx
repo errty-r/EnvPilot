@@ -5,7 +5,7 @@ import { createRoot } from "@opentui/react";
 import { applyUiOverrides, loadAppConfig } from "@envpilot/config";
 import { EngineClient } from "@envpilot/engine";
 import { App } from "./app";
-import { parseTuiArgs, TUI_USAGE } from "./args";
+import { parseTuiArgs, TUI_USAGE } from "./lib/args";
 
 function fail(message: string): never {
   console.error(`envpilot-tui: ${message}`);
@@ -16,7 +16,9 @@ let args;
 try {
   args = parseTuiArgs(process.argv.slice(2));
 } catch (error) {
-  console.error(`envpilot-tui: ${error instanceof Error ? error.message : String(error)}\n\n${TUI_USAGE}`);
+  console.error(
+    `envpilot-tui: ${error instanceof Error ? error.message : String(error)}\n\n${TUI_USAGE}`,
+  );
   process.exit(2);
 }
 if (args.help) {

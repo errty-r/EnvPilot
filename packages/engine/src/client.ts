@@ -137,7 +137,9 @@ export class EngineClient {
     if (this.closed) return;
     this.closed = true;
     try {
-      this.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: this.nextId++, method: "shutdown", params: {} })}\n`);
+      this.proc.stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: this.nextId++, method: "shutdown", params: {} })}\n`,
+      );
     } catch {
       // ignore: process may already be gone
     }

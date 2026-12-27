@@ -29,7 +29,9 @@ export function resolveEngineBinary(): string {
   // Platform npm package, if installed.
   try {
     const require = createRequire(import.meta.url);
-    candidates.push(require.resolve(`@envpilot/engine-${process.platform}-${process.arch}/bin/${EXE}`));
+    candidates.push(
+      require.resolve(`@envpilot/engine-${process.platform}-${process.arch}/bin/${EXE}`),
+    );
   } catch {
     // optional platform package is not installed
   }

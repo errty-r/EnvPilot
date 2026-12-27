@@ -5,14 +5,7 @@
 
 export type Severity = "error" | "warning" | "info";
 
-export type ValueType =
-  | "string"
-  | "int"
-  | "port"
-  | "url"
-  | "bool"
-  | "email"
-  | { enum: string[] };
+export type ValueType = "string" | "int" | "port" | "url" | "bool" | "email" | { enum: string[] };
 
 export interface ReadRef {
   file: string;

@@ -1,16 +1,16 @@
 {
   "name": "@envpilot/tui",
   "version": "0.1.0",
-  "type": "module",
   "bin": {
     "envpilot-tui": "./src/index.tsx"
   },
+  "type": "module",
   "dependencies": {
+    "@envpilot/config": "workspace:*",
     "@envpilot/engine": "workspace:*",
     "@opentui/core": "0.9.19",
     "@opentui/react": "0.9.19",
     "react": "^19.2.0",
-    "@envpilot/config": "workspace:*",
     "string-width": "^7.2.0"
   },
   "devDependencies": {

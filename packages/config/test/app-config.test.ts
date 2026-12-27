@@ -45,8 +45,21 @@ describe("theme registry", () => {
 
   test("every theme defines all palette colors as hex values", () => {
     const keys = [
-      "bg", "bar", "panel", "selected", "border", "borderFocus", "text", "dim", "faint",
-      "red", "yellow", "green", "cyan", "magenta", "blue",
+      "bg",
+      "bar",
+      "panel",
+      "selected",
+      "border",
+      "borderFocus",
+      "text",
+      "dim",
+      "faint",
+      "red",
+      "yellow",
+      "green",
+      "cyan",
+      "magenta",
+      "blue",
     ] as const;
     for (const theme of THEMES) {
       for (const key of keys) {
@@ -83,11 +96,15 @@ describe("theme registry", () => {
 
 describe("app config", () => {
   test("default path honors ENVPILOT_CONFIG and XDG_CONFIG_HOME", () => {
-    expect(defaultConfigPath({ ENVPILOT_CONFIG: "/custom.toml" } as NodeJS.ProcessEnv)).toBe("/custom.toml");
-    expect(defaultConfigPath({ XDG_CONFIG_HOME: "/xdg", HOME: "/home/u" } as NodeJS.ProcessEnv)).toBe(
-      "/xdg/envpilot/config.toml",
+    expect(defaultConfigPath({ ENVPILOT_CONFIG: "/custom.toml" } as NodeJS.ProcessEnv)).toBe(
+      "/custom.toml",
     );
-    expect(defaultConfigPath({ HOME: "/home/u" } as NodeJS.ProcessEnv)).toBe("/home/u/.config/envpilot/config.toml");
+    expect(
+      defaultConfigPath({ XDG_CONFIG_HOME: "/xdg", HOME: "/home/u" } as NodeJS.ProcessEnv),
+    ).toBe("/xdg/envpilot/config.toml");
+    expect(defaultConfigPath({ HOME: "/home/u" } as NodeJS.ProcessEnv)).toBe(
+      "/home/u/.config/envpilot/config.toml",
+    );
   });
 
   test("missing config returns defaults", () => {
@@ -156,7 +173,9 @@ describe("app config", () => {
 
   test("applyUiOverrides applies valid overrides only", () => {
     const base = { theme: "nord", background: true, border: "rounded" as const };
-    expect(applyUiOverrides(base, { theme: "dracula", background: false, border: "straight" })).toEqual({
+    expect(
+      applyUiOverrides(base, { theme: "dracula", background: false, border: "straight" }),
+    ).toEqual({
       theme: "dracula",
       background: false,
       border: "straight",

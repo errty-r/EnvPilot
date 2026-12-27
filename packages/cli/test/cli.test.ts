@@ -91,7 +91,9 @@ describe("envpilot CLI", () => {
     expect(preview.code).toBe(0);
     expect(preview.stdout).toContain("NODE_ENV=development");
     expect(preview.stdout).not.toContain("MISSING_VAR=");
-    expect(readFileSync(join(previewTemp, ".env.local"), "utf8")).not.toContain("NODE_ENV=development");
+    expect(readFileSync(join(previewTemp, ".env.local"), "utf8")).not.toContain(
+      "NODE_ENV=development",
+    );
 
     const temp = copyFixture();
     const res = await run(["fix", temp, "--write", "--safe"]);
@@ -134,7 +136,12 @@ describe("envpilot CLI", () => {
   test("themes lists system and many selectable themes", async () => {
     const res = await run(["themes", "--json"]);
     expect(res.code).toBe(0);
-    const themes = JSON.parse(res.stdout) as Array<{ id: string; name: string; isSystem: boolean; mode: string | null }>;
+    const themes = JSON.parse(res.stdout) as Array<{
+      id: string;
+      name: string;
+      isSystem: boolean;
+      mode: string | null;
+    }>;
     expect(themes[0]).toMatchObject({ id: "system", isSystem: true });
     expect(themes.length).toBeGreaterThanOrEqual(13);
     expect(themes.some((t) => t.id === "tokyo-night" && t.mode === "dark")).toBe(true);

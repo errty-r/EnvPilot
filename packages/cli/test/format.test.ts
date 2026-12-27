@@ -84,8 +84,12 @@ describe("formatters", () => {
     const out = formatGithub(result);
     const lines = out.split("\n");
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toStartWith("::error file=dir%2Cwith%3Achars/.env.local,line=1,col=1,title=invalid-format (PORT)::");
-    expect(lines[1]).toStartWith("::warning file=src/app.ts,line=5,col=29,title=missing-example (MISSING_VAR)::");
+    expect(lines[0]).toStartWith(
+      "::error file=dir%2Cwith%3Achars/.env.local,line=1,col=1,title=invalid-format (PORT)::",
+    );
+    expect(lines[1]).toStartWith(
+      "::warning file=src/app.ts,line=5,col=29,title=missing-example (MISSING_VAR)::",
+    );
   });
 
   test("sarif output is valid sarif 2.1 with locations", () => {

@@ -15,36 +15,31 @@ import {
 const darkPalette: TerminalPalette = {
   defaultBackground: "#101820",
   defaultForeground: "#e6edf3",
-  palette: [
-    "#101820",
-    "#ff5555",
-    "#50fa7b",
-    "#f1fa8c",
-    "#6272a4",
-    "#ff79c6",
-    "#8be9fd",
-    "#f8f8f2",
-  ],
+  palette: ["#101820", "#ff5555", "#50fa7b", "#f1fa8c", "#6272a4", "#ff79c6", "#8be9fd", "#f8f8f2"],
 };
 
 const lightPalette: TerminalPalette = {
   defaultBackground: "#ffffff",
   defaultForeground: "#1f2328",
-  palette: [
-    "#ffffff",
-    "#cf222e",
-    "#116329",
-    "#9a6700",
-    "#0969da",
-    "#8250df",
-    "#1b7c83",
-    "#1f2328",
-  ],
+  palette: ["#ffffff", "#cf222e", "#116329", "#9a6700", "#0969da", "#8250df", "#1b7c83", "#1f2328"],
 };
 
 const colorKeys: Array<keyof ThemeColors> = [
-  "bg", "bar", "panel", "selected", "border", "borderFocus", "text", "dim", "faint",
-  "red", "yellow", "green", "cyan", "magenta", "blue",
+  "bg",
+  "bar",
+  "panel",
+  "selected",
+  "border",
+  "borderFocus",
+  "text",
+  "dim",
+  "faint",
+  "red",
+  "yellow",
+  "green",
+  "cyan",
+  "magenta",
+  "blue",
 ];
 
 describe("terminal palette parsing", () => {
@@ -70,9 +65,9 @@ describe("terminal palette parsing", () => {
   test("modeFromTerminalPalette prefers defaultBackground and falls back to palette[0]", () => {
     expect(modeFromTerminalPalette(darkPalette)).toBe("dark");
     expect(modeFromTerminalPalette(lightPalette)).toBe("light");
-    expect(
-      modeFromTerminalPalette({ defaultBackground: null, palette: ["#fafafa"] }),
-    ).toBe("light");
+    expect(modeFromTerminalPalette({ defaultBackground: null, palette: ["#fafafa"] })).toBe(
+      "light",
+    );
     expect(modeFromTerminalPalette({ palette: [] })).toBeNull();
     expect(modeFromTerminalPalette(null)).toBeNull();
   });
@@ -83,7 +78,9 @@ describe("terminal palette parsing", () => {
     expect(isUsableTerminalPalette({ defaultBackground: "#000000" })).toBe(false);
     expect(isUsableTerminalPalette({ defaultForeground: "#ffffff" })).toBe(false);
     expect(
-      isUsableTerminalPalette({ palette: ["#000000", null, null, null, null, null, null, "#ffffff"] }),
+      isUsableTerminalPalette({
+        palette: ["#000000", null, null, null, null, null, null, "#ffffff"],
+      }),
     ).toBe(true);
     expect(isUsableTerminalPalette({ palette: [] })).toBe(false);
     expect(isUsableTerminalPalette(null)).toBe(false);
@@ -92,17 +89,27 @@ describe("terminal palette parsing", () => {
 
 describe("system mode resolution", () => {
   test("palette background wins over renderer mode and fallback", () => {
-    expect(resolveSystemMode({ palette: lightPalette, rendererMode: "dark", fallback: "dark" })).toBe("light");
-    expect(resolveSystemMode({ palette: darkPalette, rendererMode: "light", fallback: "light" })).toBe("dark");
+    expect(
+      resolveSystemMode({ palette: lightPalette, rendererMode: "dark", fallback: "dark" }),
+    ).toBe("light");
+    expect(
+      resolveSystemMode({ palette: darkPalette, rendererMode: "light", fallback: "light" }),
+    ).toBe("dark");
   });
 
   test("renderer mode is used when the palette has no background", () => {
-    expect(resolveSystemMode({ palette: {}, rendererMode: "light", fallback: "dark" })).toBe("light");
-    expect(resolveSystemMode({ palette: null, rendererMode: "dark", fallback: "light" })).toBe("dark");
+    expect(resolveSystemMode({ palette: {}, rendererMode: "light", fallback: "dark" })).toBe(
+      "light",
+    );
+    expect(resolveSystemMode({ palette: null, rendererMode: "dark", fallback: "light" })).toBe(
+      "dark",
+    );
   });
 
   test("fallback and dark default are used last", () => {
-    expect(resolveSystemMode({ palette: null, rendererMode: null, fallback: "light" })).toBe("light");
+    expect(resolveSystemMode({ palette: null, rendererMode: null, fallback: "light" })).toBe(
+      "light",
+    );
     expect(resolveSystemMode({ palette: null, rendererMode: null, fallback: null })).toBe("dark");
     expect(resolveSystemMode({})).toBe("dark");
   });
@@ -156,7 +163,11 @@ describe("theme from terminal palette", () => {
 
   test("uses fallback ANSI colors when the terminal palette is incomplete", () => {
     const c = themeFromTerminalPalette(
-      { defaultBackground: "#101010", defaultForeground: "#eeeeee", palette: ["#101010", null, null, null, null, null, null, null, "#eeeeee"] },
+      {
+        defaultBackground: "#101010",
+        defaultForeground: "#eeeeee",
+        palette: ["#101010", null, null, null, null, null, null, null, "#eeeeee"],
+      },
       "dark",
     )!;
     for (const key of colorKeys) {
@@ -172,11 +183,28 @@ describe("theme from terminal palette", () => {
       {
         defaultBackground: "#101820",
         defaultForeground: "#e6edf3",
-        palette: ["#101820", "#101820", "#101820", "#101820", "#101820", "#101820", "#101820", "#e6edf3"],
+        palette: [
+          "#101820",
+          "#101820",
+          "#101820",
+          "#101820",
+          "#101820",
+          "#101820",
+          "#101820",
+          "#e6edf3",
+        ],
       },
       "dark",
     )!;
-    for (const key of ["red", "green", "yellow", "blue", "magenta", "cyan", "borderFocus"] as const) {
+    for (const key of [
+      "red",
+      "green",
+      "yellow",
+      "blue",
+      "magenta",
+      "cyan",
+      "borderFocus",
+    ] as const) {
       expect(c[key]).not.toBe(c.bg);
     }
   });

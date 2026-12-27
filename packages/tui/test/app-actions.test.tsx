@@ -1,0 +1,90 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  addFix,
+  buildResult,
+  cleanup,
+  fixtureRoot,
+  focusPane,
+  goToFindings,
+  renderApp,
+  waitForText,
+} from "./helpers/app-harness";
+
+afterEach(cleanup);
+
+describe("fixes and context actions", () => {
+  test("single fix confirmation applies the fix and refreshes the view", async () => {
+    const { setup, fake } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    await goToFindings(setup);
+    setup.mockInput.pressKey("j");
+    setup.mockInput.pressEnter();
+    const dialog = await waitForText(setup, "Confirm fix");
+    expect(dialog).toContain("Apply this fix?");
+    expect(dialog).toContain("[y] Apply");
+    expect(dialog).toContain("[n] Cancel");
+    expect(dialog).toContain("Add `NODE_ENV` to .env.local");
+
+    setup.mockInput.pressKey("y");
+    const applied = await waitForText(setup, "Applied: .env.local");
+    expect(applied).toContain("backup created");
+    expect(fake.applied).toEqual([{ root: fixtureRoot, ids: [addFix.id], backup: true }]);
+  });
+
+  test("a opens bulk confirmation for all safe fixes and applies them", async () => {
+    const { setup, fake } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    await goToFindings(setup);
+    setup.mockInput.pressKey("a");
+    const confirm = await waitForText(setup, "Apply 1 fix?");
+    expect(confirm).toContain("Add `NODE_ENV` to .env.local");
+    expect(confirm).toContain("A backup of every modified file is created before writing.");
+    expect(confirm).toContain("[y] Apply");
+
+    setup.mockInput.pressKey("y");
+    const applied = await waitForText(setup, "Applied 1 fix");
+    expect(applied).toContain("Applied 1 fix");
+    expect(fake.applied).toEqual([{ root: fixtureRoot, ids: [addFix.id], backup: true }]);
+  });
+
+  test("Space selects a fix and shows selection state", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    await goToFindings(setup);
+    setup.mockInput.pressKey("j");
+    setup.mockInput.pressKey(" ");
+    const selected = await waitForText(setup, "1 fix selected");
+    expect(selected).toContain("1 fix selected — press a to apply");
+    setup.mockInput.pressKey(" ");
+    await waitForText(setup, "Fix selection cleared");
+  });
+
+  test("i ignores the selected finding via the engine and refreshes", async () => {
+    const { setup, fake } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    await goToFindings(setup);
+    setup.mockInput.pressKey("i");
+    const ignored = await waitForText(setup, "Ignored invalid-format:PORT in envpilot.toml");
+    expect(ignored).toContain("[Findings] · 1");
+    expect(fake.ignored).toEqual([{ root: fixtureRoot, rule: "invalid-format", variable: "PORT" }]);
+  });
+
+  test("e on a pane without a file explains that nothing can be opened", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    await focusPane(setup, "rules");
+    setup.mockInput.pressKey("e");
+    const frame = await waitForText(setup, "Nothing to open here");
+    expect(frame).toContain("Nothing to open here");
+  });
+
+  test("designed empty state when there are no findings", async () => {
+    const empty = buildResult([], []);
+    const { setup } = await renderApp({ result: empty });
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey("2"); // inert: no view switching
+    const frame = await waitForText(setup, "No findings");
+    expect(frame).toContain("Configuration looks healthy");
+    expect(frame).toContain("4: [Findings] · 0");
+  });
+});
