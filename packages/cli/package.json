@@ -7,6 +7,7 @@
   },
   "dependencies": {
     "@envpilot/engine": "workspace:*",
-    "commander": "^15.1.0"
+    "commander": "^15.1.0",
+    "@envpilot/config": "workspace:*"
   }
 }

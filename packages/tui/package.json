@@ -9,7 +9,8 @@
     "@envpilot/engine": "workspace:*",
     "@opentui/core": "0.9.19",
     "@opentui/react": "0.9.19",
-    "react": "^19.2.0"
+    "react": "^19.2.0",
+    "@envpilot/config": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^19.2.0"
