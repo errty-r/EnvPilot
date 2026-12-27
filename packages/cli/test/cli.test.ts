@@ -146,14 +146,18 @@ describe("envpilot CLI", () => {
     const again = await run(["config", "init"], env);
     expect(again.code).toBe(2);
 
+    expect(readFileSync(path, "utf8")).toContain('border = "rounded"');
+
     const defaults = await run(["config", "show"], env);
     expect(defaults.stdout).toContain("Theme: system");
     expect(defaults.stdout).toContain("Background: on");
+    expect(defaults.stdout).toContain("Border: rounded");
 
-    writeFileSync(path, '[ui]\ntheme = "dracula"\nbackground = false\n');
+    writeFileSync(path, '[ui]\ntheme = "dracula"\nbackground = false\nborder = "straight"\n');
     const shown = await run(["config", "show"], env);
     expect(shown.stdout).toContain("Theme: dracula");
     expect(shown.stdout).toContain("Background: off (transparent)");
+    expect(shown.stdout).toContain("Border: straight");
 
     const list = await run(["themes"], env);
     expect(list.stdout).toContain("* dracula");
@@ -174,6 +178,20 @@ describe("envpilot CLI", () => {
     const res = await run(["tui", fixture, "--theme", "bogus"]);
     expect(res.code).toBe(2);
     expect(res.stderr).toContain("unknown theme");
+  });
+
+  test("tui validates --border before launching", async () => {
+    const res = await run(["tui", fixture, "--border", "curvy"]);
+    expect(res.code).toBe(2);
+    expect(res.stderr).toContain("unknown border style");
+  });
+
+  test("tui help documents appearance flags", async () => {
+    const res = await run(["tui", "--help"]);
+    expect(res.code).toBe(0);
+    expect(res.stdout).toContain("--theme");
+    expect(res.stdout).toContain("--border");
+    expect(res.stdout).toContain("--no-background");
   });
 
   test("check on a missing path exits with usage error", async () => {

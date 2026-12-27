@@ -37,6 +37,17 @@ describe("TUI argument parser", () => {
     expect(parseTuiArgs(["--background", "--no-background"]).background).toBe(false);
   });
 
+  test("parses border style in both forms", () => {
+    expect(parseTuiArgs(["--border", "straight"]).border).toBe("straight");
+    expect(parseTuiArgs(["--border=rounded"]).border).toBe("rounded");
+    expect(parseTuiArgs([]).border).toBeUndefined();
+  });
+
+  test("rejects invalid border styles", () => {
+    expect(() => parseTuiArgs(["--border", "curvy"])).toThrow(/unknown border style/);
+    expect(() => parseTuiArgs(["--border"])).toThrow(/requires a value/);
+  });
+
   test("help flag", () => {
     expect(parseTuiArgs(["--help"]).help).toBe(true);
     expect(parseTuiArgs(["-h"]).help).toBe(true);

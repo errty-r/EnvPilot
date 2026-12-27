@@ -1,10 +1,11 @@
-import { isThemeId } from "@envpilot/config";
+import { isBorderStyle, isThemeId, type BorderStyle } from "@envpilot/config";
 
 export interface ParsedTuiArgs {
   help: boolean;
   root: string;
   theme?: string;
   background?: boolean;
+  border?: BorderStyle;
   config?: string;
 }
 
@@ -14,11 +15,12 @@ Options:
   --theme <name>      override the configured theme ("system" or any name from \`envpilot themes\`)
   --no-background     do not paint any background (transparent terminal)
   --background        force background painting on
+  --border <style>    panel borders: "rounded" or "straight"
   --config <path>     use a specific config file instead of ~/.config/envpilot/config.toml
   -h, --help          show this help
 
 Keys inside the TUI: ↑↓/jk move, Tab switch view, f filter, Enter fix, y/n confirm,
-t next theme, b toggle background, r refresh, q quit.`;
+t next theme, b toggle background, s toggle border style, ? help, r refresh, q quit.`;
 
 class ArgError extends Error {}
 
@@ -70,6 +72,16 @@ export function parseTuiArgs(argv: string[], cwd: string = process.cwd()): Parse
         throw new ArgError(`unknown theme "${value}". Run \`envpilot themes\` to list available themes.`);
       }
       result.theme = value;
+      continue;
+    }
+    if (arg === "--border" || arg.startsWith("--border=")) {
+      const inline = arg.startsWith("--border=") ? arg.slice("--border=".length) : undefined;
+      const { value, next } = valueFor(argv, i, "--border", inline);
+      i = next;
+      if (!isBorderStyle(value)) {
+        throw new ArgError(`unknown border style "${value}" (expected "rounded" or "straight")`);
+      }
+      result.border = value;
       continue;
     }
     if (arg === "--config" || arg.startsWith("--config=")) {
