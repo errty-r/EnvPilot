@@ -57,15 +57,22 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   Minimum supported grid is 64 × 18; below that the TUI shows a "Terminal too small"
   screen. The `?` overlay lists all shortcuts; keep it in sync when adding keys.
 - The Overview dashboard (`OverviewPanel` in `components.tsx`, model from
-  `buildOverview` in `lib/views.ts`) is a 3×2 grid of separate small bordered
-  windows (Findings, Files, Variables, Rules, Search, Source coverage), each using
-  the configured border style and height-aware row budgets — keep them as distinct
-  windows rather than one-column sections. Search uses `SearchPanel` both embedded
-  in Overview and as its own window above list views when `/` is active. Chrome is
-  two bordered top panes (`Filter · <view>` and `Status · <path>`), numbered pane
-  titles (`1: [Findings] · N`, `2: [Details]`), detail sections with `── Label ──`
-  separators and a one-line footer (brand · key hints · `theme · border · bg`).
-  Temporary notices appear in the Status pane. Keep this layout when adding UI. The command
+  `buildOverview` in `lib/views.ts`, which accepts a search query) is an asymmetric
+  grid: `1: [Findings]` large on the left; `2: [Files]` over always-compact
+  two-column `5: [Source coverage]` on the right; `3: [Variables]` and
+  `4: [Rules]` side by side at the bottom and getting the larger share of height.
+  Each window uses the configured border style, height-aware row budgets and tight
+  1-cell inner padding — keep them as distinct windows, keep Coverage compact and
+  do not duplicate severity totals inside Findings (they live in Status).
+- Chrome is full-bleed (no outer left/right margin) with two bordered top panes:
+  `Filter · <view>` (active filters/sort/visible, grows 44–56% to fit) and
+  `Status · <path>` (live + counts, notices, or search hint/match counts). There is
+  no separate Search window: `/` turns the Filter pane into the active search input
+  (`Filter · <view> · search`, `Search: …▌`) and the Status pane shows
+  `Type to search…` or `Matches  N findings · N files · N variables · N rules`.
+  List views use `1: [<View>] · N` / `2: [Details]` with `── Section ──`
+  separators and 1-cell padding; the footer carries brand, hints and
+  `theme · border · bg`. Temporary notices go to the Status pane. The command
   palette must stay short: themes are selected in the Settings overlay, never as
   one palette command per theme.
 - TUI layout math uses `packages/tui/src/lib/text.ts` (`truncate`, `padEnd`,

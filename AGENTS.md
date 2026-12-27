@@ -135,22 +135,23 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   when backgrounds are enabled. Keep this split when adding renderables.
 - TUI architecture: `app.tsx` holds state, effects, commands and key handling;
   `components.tsx` renders chrome and overlays (`FooterBar`, `OverviewPanel`,
-  `SearchPanel`, `PalettePanel`, `SettingsPanel`, `RuleHelpPanel`, `BulkFixPanel`,
+  `PalettePanel`, `SettingsPanel`, `RuleHelpPanel`, `BulkFixPanel`,
   `HelpPanel`); `lib/views.ts` has pure view models (filtering,
   sorting, files/rules/overview aggregation, palette filtering); `lib/detail.ts`
   builds detail-pane lines; `lib/editor.ts` builds `$EDITOR` commands; `lib/text.ts`
   has display-width aware `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use
   them, not `.length`, for layout math). `index.tsx` owns renderer/client lifecycle;
   `args.ts` parses `--theme`, `--[no-]background`, `--border`, `--config`, `--help`.
-- Views: `overview` (landing dashboard laid out as a 3×2 grid of separate small
-  bordered windows: Findings (with severity counts), Files, Variables (presence
-  matrix), Rules, Search and Source coverage; each window has its own title/border,
-  respects the rounded/straight border setting, uses height-aware budgets and shows
-  "… more · press N" hints; coverage switches to a compact 2-column layout when
-  short), `findings`, `files`, `variables`, `rules`. `1–5` jump
+- Views: `overview` (landing dashboard of separate small bordered windows:
+  `1: [Findings]` on the left; `2: [Files]` above the compact 2-column
+  `5: [Source coverage]` on the right; `3: [Variables]` (presence matrix) and
+  `4: [Rules]` side by side in the bottom row; each window has its own
+  title/border, respects the rounded/straight border setting, uses height-aware
+  budgets and shows "… more · press N" hints; severity totals live only in the
+  Status pane), `findings`, `files`, `variables`, `rules`. `1–5` jump
   directly, `Tab` / `Shift+Tab` cycle. Each list supports `/` search (live while
   typing, Enter applies), `o` sort cycle, `f` severity filter, `Esc` clears all
-  filters; filters are shown on the right of `TabsBar`.
+  filters; active filters are summarized in the Filter pane.
 - Command palette: `:` or `Ctrl+P`; type to filter, ↑↓ choose, Enter run, Esc close.
   Commands cover views, search, sort, filters, settings/theme picker, background/
   border, refresh, bulk fixes, shortcuts, rule help, ignore, editor, quit. Do **not**
@@ -167,17 +168,25 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `?` opens rule help when a finding/rule/variable-with-findings is selected and
   falls back to keyboard shortcuts, `F1` always opens shortcuts. Keep the footer, help overlay
   and palette commands in sync.
-- Chrome follows a dense multi-pane dashboard layout: the top row has two bordered
-  `Filter` / `Status` panes (Filter shows the current view in its title plus search,
-  kind/file/rule filters, sort and visible count; Status shows the project path in
-  its title, live indicator and error/warning/info counters). There is no separate
-  header bar, summary bar or tabs row. Main panes are numbered and titled like
-  `1: [Findings] · 2`, `2: [Details]`; detail panes use `── Section ──` separators.
-  The footer shows brand, key hints and the `theme · border · bg` status. Temporary
-  notices appear in the Status pane (replacing stats until dismissed).
-- Search is a real window (`SearchPanel`): embedded in Overview as pane
-  `5: [Search]` (input, match counts across views, hints) and shown as its own
-  bordered window above the list when `/` is pressed in other views.
+- Chrome is full-bleed: panes are flush with the terminal edges (no outer
+  left/right margin), separated by 1-cell gaps with 1-cell inner padding. The top
+  row has two bordered `Filter` / `Status` panes (Filter shows the current view in
+  its title plus active search/kind/file/rule filters, sort and visible count and
+  grows 44–56% of the width to fit them; Status shows the project path in its title,
+  live indicator and error/warning/info counters). There is no separate header bar,
+  summary bar, tabs row or Search window: search lives in the Filter pane (active
+  input `Search: …▌` with `Filter · <view> · search` title), while the Status pane
+  shows the hint (`Type to search · Enter apply · Esc cancel`) or live match counts
+  across views. Temporary notices also appear in the Status pane (replacing stats
+  until dismissed).
+- Overview is asymmetric, not equal rows: `1: [Findings]` fills the left side of the
+  top area; the right side stacks `2: [Files]` above `5: [Source coverage]`, which
+  always uses a compact 2-column layout (at most 4 content rows + optional totals)
+  so it never dominates the grid; the bottom row holds `3: [Variables]` and
+  `4: [Rules]` side by side and gets the larger share of height. Findings has no
+  duplicate severity summary row. List views use `1: [<View>] · N` (list) and
+  `2: [Details]` (details) with `── Section ──` separators and 1-cell inner padding.
+  The footer shows brand, key hints and the `theme · border · bg` status.
 - Theme/background/border switches outside Settings are session-only; persistence is
   the config file.
 - Minimum supported grid is 64 × 24 cells; below that the TUI shows a polite
