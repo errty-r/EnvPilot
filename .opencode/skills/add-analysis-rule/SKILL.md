@@ -26,6 +26,13 @@ Check what is already collected before writing parsers:
 unmasked literal and is only used inside Rust; never copy it into a finding message
 unless it is known non-secret.
 
+## 1.5 Register the rule in the catalog
+
+Add a `RuleInfo` entry to `crates/envpilot-core/src/rules.rs` (`id`, `title`,
+`category`, `default_severity`, `description`, `hint`). The TUI Rules view, rule
+help (`?`), `rules.list` RPC and documentation read from it. Tests there check that
+ids are unique and every field is non-empty.
+
 ## 2. Emit the finding
 
 Inside `run_rules` (after the data sections, before per-occurrence rules if you need

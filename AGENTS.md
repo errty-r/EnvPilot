@@ -8,7 +8,7 @@ dangerous settings. It can also apply reviewable fixes.
 ## Repository layout
 
 ```
-crates/envpilot-core/     Rust library: parsers, rules, fixes, cache
+crates/envpilot-core/     Rust library: parsers, rules catalog, fixes, suppression, cache
 crates/envpilot-engine/   Rust binary: `analyze`, `serve` (JSON-RPC over stdio)
 protocol/schema.json      Source of truth for the engine protocol (v1)
 packages/config/          @envpilot/config: theme registry + TOML app settings (shared by CLI and TUI)
@@ -63,9 +63,12 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 
 ## Non-negotiable invariants
 
-- **Never modify project files implicitly.** The analyzer only reads. Writes happen
-  exclusively through `fix.apply`, with atomic replace and a backup in the cache dir
-  (`~/.cache/envpilot/<hash>/backups/<timestamp>/`), never inside the project.
+- **Never modify project files implicitly.** The analyzer only reads. Project writes
+  happen only through explicit user actions: `fix.apply` (atomic replace + backup in
+  `~/.cache/envpilot/<hash>/backups/<timestamp>/`) and `rule.ignore` (atomic
+  `toml_edit` update of `envpilot.toml`, comments preserved, or legacy
+  `envpilot.json`). Saving TUI settings writes only the user config via
+  `@envpilot/config`'s `saveAppConfig` (atomic temp+rename).
 - **Secrets never leak.** Values matching secret names/patterns are masked in
   `AnalysisResult` before it leaves Rust; raw values must not be added to messages,
   logs or protocol payloads. `envpilot init` is the only command that creates a
@@ -88,12 +91,25 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `Ctx::push`, which applies `ignore` and `severity` overrides from config.
 - Fixes are generated in `src/fix.rs` from finding rules and attached via `fix_id`.
 - Engine (`src/main.rs`) exposes NDJSON JSON-RPC: `initialize`, `analyze`,
-  `fix.apply`, `watch.start`, `watch.stop`, `shutdown`; watcher pushes
-  `analysis.updated` notifications.
-- Code scanning (`src/code.rs`) parses with `oxc` only files whose content contains
-  an env marker (cheap prefilter). Per-file results are cached by mtime+size in
-  `~/.cache/envpilot/<hash>/code-cache.json`; bump `CACHE_VERSION` when extraction
-  changes.
+  `fix.apply`, `rules.list`, `rule.ignore`, `watch.start`, `watch.stop`, `shutdown`;
+  watcher pushes `analysis.updated` notifications. `rules.list` serves
+  `src/rules.rs` (TUI rule help, `?`); `rule.ignore` uses `src/suppress.rs`.
+- Code scanning (`src/code.rs`) parses JS/TS with `oxc` only files whose content
+  contains an env marker (cheap prefilter). Python, Go, Rust and C# are scanned by
+  focused regex scanners in `src/languages.rs` (`os.environ`/`os.getenv`,
+  `os.Getenv`/`os.LookupEnv`, `env::var`, `Environment.GetEnvironmentVariable`).
+  Reads carry an `optional` flag (fallback `??`/`||`, destructuring defaults,
+  `.get`/`LookupEnv`/`.unwrap_or`/`??`) and JS/Python/Go/Rust/C# produce type hints
+  (`Number`/`Boolean`/comparisons/`int()`/`strconv`/`.parse::<T>()`/`int.Parse`).
+  Optional-only reads do not trigger missing-example/local/ci. Type priority:
+  config → code hint → name/value inference. Per-file results (reads, dynamic,
+  hints) are cached by mtime+size in `~/.cache/envpilot/<hash>/code-cache.json`;
+  bump `CACHE_VERSION` when extraction changes.
+- Other sources: Dockerfiles (`src/dockerfile.rs`, `ARG`/`ENV`, presence.dockerfile),
+  GitHub `on.workflow_call.secrets` (CI-provided), GitLab `include: local`
+  followed recursively in `scanner::scan_ci_sources`. `public-secret` flags
+  secret-like variables with client prefixes (`VITE_`, `NEXT_PUBLIC_`, `REACT_APP_`,
+  `EXPO_PUBLIC_`, `NUXT_PUBLIC_`, `VUE_APP_`, `PUBLIC_`).
 - Protocol changes require updating **all three**: Rust structs (`model.rs`),
   `protocol/schema.json`, `packages/engine/src/protocol.ts`.
 
@@ -117,16 +133,36 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   selection is shown with a `▸` marker instead of a highlight fill. The renderer is
   created with `backgroundColor: "transparent"`; the root box only fills the screen
   when backgrounds are enabled. Keep this split when adding renderables.
-- TUI architecture: `app.tsx` holds state, effects and key handling;
-  `components.tsx` renders chrome (`TopBar`, `SummaryBar`, `FooterBar`, `HelpPanel`);
-  `lib/detail.ts` builds detail-pane lines; `lib/text.ts` has display-width aware
-  `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use them, not `.length`, for
-  layout math). `index.tsx` owns renderer/client lifecycle; `args.ts` parses
-  `--theme`, `--[no-]background`, `--border`, `--config`, `--help`.
-- Keys: `↑↓/jk` move, `Home/End`, `Tab` switch view, `f` filter, `Enter` fix dialog,
-  `y/n` confirm, `t` next theme, `b` toggle background, `s` toggle border style,
-  `?` help overlay, `r` refresh, `q` quit. Theme/background/border switches inside
-  the TUI are session-only; persistence is the config file.
+- TUI architecture: `app.tsx` holds state, effects, commands and key handling;
+  `components.tsx` renders chrome and overlays (`TopBar`, `SummaryBar`, `TabsBar`,
+  `FooterBar`, `OverviewPanel`, `PalettePanel`, `SettingsPanel`, `RuleHelpPanel`,
+  `BulkFixPanel`, `HelpPanel`); `lib/views.ts` has pure view models (filtering,
+  sorting, files/rules/overview aggregation, palette filtering); `lib/detail.ts`
+  builds detail-pane lines; `lib/editor.ts` builds `$EDITOR` commands; `lib/text.ts`
+  has display-width aware `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use
+  them, not `.length`, for layout math). `index.tsx` owns renderer/client lifecycle;
+  `args.ts` parses `--theme`, `--[no-]background`, `--border`, `--config`, `--help`.
+- Views: `overview` (landing dashboard: severity bars, top rules, top files, source
+  coverage), `findings`, `files`, `variables`, `rules`. `1–5` jump directly, `Tab` /
+  `Shift+Tab` cycle. Each list supports `/` search (live while typing, Enter
+  applies), `o` sort cycle, `f` severity filter, `Esc` clears all filters; filters
+  are shown on the right of `TabsBar`.
+- Command palette: `:` or `Ctrl+P`; type to filter, ↑↓ choose, Enter run, Esc close.
+  Commands cover views, search, sort, filters, settings/theme picker, every theme,
+  background/border, refresh, bulk fixes, shortcuts, rule help, ignore, editor, quit.
+- Settings overlay (palette → "Open settings & theme picker"): Theme / Border /
+  Background rows; ←→ previews live (themes re-render immediately); `s` saves to
+  `config.toml` via `saveAppConfig`; Enter applies for the session; Esc reverts.
+- Context keys: `Space` selects a finding with a fix (`✓` marker), `a` confirms bulk
+  apply of selected fixes or all safe fixes, `Enter` opens single fix confirmation
+  (findings), filters findings by file/rule (files/rules views), `i` ignores the
+  selected finding (`rule:VAR`) or rule via `rule.ignore`, `e` opens the selected
+  file:line in `$EDITOR` (renderer suspend/resume, `+line` / `--goto` conventions),
+  `?` opens rule help when a finding/rule/variable-with-findings is selected and
+  falls back to keyboard shortcuts, `F1` always opens shortcuts. Keep the footer, help overlay
+  and palette commands in sync.
+- Theme/background/border switches outside Settings are session-only; persistence is
+  the config file.
 - Minimum supported grid is 64 × 18 cells; below that the TUI shows a polite
   "Terminal too small" screen and recovers on resize. All screens (loading, error,
   empty, help, fix dialog) have designed states.

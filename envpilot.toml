@@ -15,10 +15,12 @@ exclude = [
 ignore = [
   "missing-ci",
   "missing-example:COLORFGBG",
+  "missing-example:EDITOR",
   "missing-example:ENVPILOT_CONFIG",
   "missing-example:ENVPILOT_ENGINE",
   "missing-example:ENVPILOT_TUI_BIN",
   "missing-example:NO_COLOR",
+  "missing-example:XDG_CACHE_HOME",
 ]
 
 [types]
