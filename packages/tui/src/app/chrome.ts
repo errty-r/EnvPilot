@@ -14,7 +14,6 @@ export function footerHints(overlay: Overlay | null, searchOpen: boolean): KeyHi
       { key: "q", label: "quit" },
     ];
   }
-  if (overlay?.kind === "ruleHelp") return [{ key: "Esc", label: "close rule help" }];
   if (overlay?.kind === "details") return [{ key: "Esc", label: "close" }];
   if (overlay?.kind === "palette") {
     return [

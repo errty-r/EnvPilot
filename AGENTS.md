@@ -120,7 +120,8 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 - Engine (`src/main.rs`) exposes NDJSON JSON-RPC: `initialize`, `analyze`,
   `fix.apply`, `rules.list`, `rule.ignore`, `watch.start`, `watch.stop`, `shutdown`;
   watcher pushes `analysis.updated` notifications. `rules.list` serves
-  `src/rules.rs` (TUI rule help, `?`); `rule.ignore` uses `src/suppress.rs`.
+  `src/rules.rs` (TUI rule help via the command palette); `rule.ignore` uses
+  `src/suppress.rs`.
 - Code scanning (`src/code.rs`) parses JS/TS with `oxc` only files whose content
   contains an env marker (cheap prefilter). Python, Go, Rust and C# are scanned by
   focused regex scanners in `src/languages.rs` (`os.environ`/`os.getenv`,
@@ -169,11 +170,12 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   (filters/search/sorts/derived views), `use-actions` (overlays, fixes, editor,
   palette), `use-keyboard` (key handling), `use-notice` (status notices).
   `src/components/` renders chrome and overlays (`TopChrome`, `FooterBar`,
-  `OverviewPanel`, `DetailsPanel`, `PalettePanel`, `SettingsPanel`, `RuleHelpPanel`,
-  `BulkFixPanel`, `HelpPanel`, `ScreenStates`). `src/lib/views/` has pure view models
+  `OverviewPanel`, `DetailsPanel`, `PalettePanel`, `SettingsPanel`, `BulkFixPanel`,
+  `HelpPanel`, `ScreenStates`). `src/lib/views/` has pure view models
   (`findings`, `variables`, `files`, `rules`, `overview`, `query`, `sorting`,
   `types`); `src/lib/detail/` builds detail-pane lines; `src/lib/editor.ts` builds
-  `$EDITOR` commands; `src/lib/rules.ts` resolves rule help; `src/lib/text.ts` has
+  `$EDITOR` commands; `src/lib/rules.ts` resolves rule metadata for the palette's
+  rule-help command; `src/lib/text.ts` has
   display-width aware `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use them,
   not `.length`, for layout math). `index.tsx` owns renderer/client lifecycle;
   `lib/args.ts` parses `--theme`, `--[no-]background`, `--border`, `--config`, `--help`.
@@ -206,28 +208,35 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   finding details overlay otherwise, on Variables opens variable details, and on
   Files/Rules filters Findings by that file/rule and focuses it. `i` ignores the
   selected finding (`rule:VAR`) or rule via `rule.ignore`, `e` opens the selected
-  file:line in `$EDITOR` (renderer suspend/resume, `+line` / `--goto` conventions),
-  `?` opens rule help when a finding/rule/variable-with-findings is selected and
-  falls back to keyboard shortcuts, `F1` always opens shortcuts. Keep the footer,
-  help overlay and palette commands in sync.
+  file:line in `$EDITOR` (renderer suspend/resume, `+line` / `--goto` conventions).
+  `?` and `F1` open the keyboard shortcuts overlay from every dashboard pane
+  regardless of selection, and from detail overlays; inside other overlays their
+  own bindings apply. Rule documentation for the selection lives in the command
+  palette (`Rule help for selection`, no key hint) and opens as a regular
+  `DetailsPanel` titled `Rule help · <rule>`, never as a separate context popup.
+  Keep the footer, help overlay and palette commands in sync.
 - Chrome is full-bleed and densely tiled: panes are flush with the terminal edges,
   butt together with **zero gap rows/columns**, and the top row (height 3) sits
-  directly above the grid with no blank line. Overview panes have no horizontal
-  inner padding (the two-cell selection marker/prefix provides the left gap;
-  coverage uses one leading space), while the top `Filter` / `Status` panes keep
-  1-cell padding. The two top panes are `Filter` (active search/kind/file/rule
-  filters plus the focused pane's sort and visible count, growing 44–56% of the
-  width to fit; search turns it into the active input with title `Filter · search`)
+  directly above the grid with no blank line. Every dashboard pane uses the same
+  horizontal inset: 1 cell after the left border and 0 cells before the right
+  border (overlays such as `HelpPanel`/`DetailsPanel` keep 1-cell inner padding on
+  both sides). Top panes get the inset from `paddingLeft={1}`, focusable overview
+  panes from a 1-cell selection marker/header/empty-state prefix (`▸` or space; no
+  extra padding), and coverage from one leading space. The two top panes are
+  `Filter` (active search/kind/file/rule filters plus the focused pane's sort and
+  visible count, growing 44–56% of the width to fit; search turns it into the
+  active input with title `Filter · search`)
   and `Status · <path>` (live indicator + error/warning/info counters, notices, or
   search hint/match counts). There is no separate header bar, summary bar, tabs
   row, Search window or view label. The grid splits height 50/50 between the top
   and bottom rows, with the left column at 58% width; Source coverage stays compact
   (2 columns, at most 4 content rows) so Files gets the rest of the right column.
   Overlays replace the old detail screens: `DetailsPanel` (finding/variable details,
-  fix confirmation), `RuleHelpPanel`, `HelpPanel`, `PalettePanel`, `SettingsPanel`,
-  `BulkFixPanel`. The footer shows brand on the left, key hints **centered** (equal
-  side widths when space allows, natural widths + truncation on narrow terminals)
-  and the `theme · border · bg` status on the right.
+  fix confirmation, palette rule help), `HelpPanel`, `PalettePanel`, `SettingsPanel`,
+  `BulkFixPanel`. The footer shows brand on the left, key hints **centered** in a
+  horizontal flex row (equal side widths when space allows, natural widths +
+  truncation on narrow terminals) and the `theme · border · bg` status on the right;
+  the same centering applies in overlays where the status is hidden.
 - Theme/background/border switches outside Settings are session-only; persistence is
   the config file.
 - Minimum supported grid is 64 × 24 cells; below that the TUI shows a polite

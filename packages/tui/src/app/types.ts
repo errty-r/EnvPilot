@@ -14,7 +14,6 @@ export type Overlay =
   | { kind: "bulk"; ids: string[]; titles: string[]; busy: boolean; error?: string }
   | { kind: "details"; title: string; lines: Seg[][] }
   | { kind: "help" }
-  | { kind: "ruleHelp"; ruleId: string }
   | { kind: "palette"; query: string; index: number }
   | { kind: "settings"; row: number; original: UiConfig };
 

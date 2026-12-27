@@ -61,7 +61,6 @@ export function useAppKeyboard({
     ignoreSelected,
     openInEditor,
     openPalette,
-    openRuleHelp,
   } = actions;
 
   useKeyboard((key) => {
@@ -93,8 +92,9 @@ export function useAppKeyboard({
         else if (name === "q" || (ctrl && name === "c")) onQuit();
         return;
       }
-      if (overlay.kind === "ruleHelp" || overlay.kind === "details") {
-        if (name === "escape" || helpKey || name === "return" || name === "enter") setOverlay(null);
+      if (overlay.kind === "details") {
+        if (helpKey || name === "f1") setOverlay({ kind: "help" });
+        else if (name === "escape" || name === "return" || name === "enter") setOverlay(null);
         else if (name === "q" || (ctrl && name === "c")) onQuit();
         return;
       }
@@ -203,13 +203,9 @@ export function useAppKeyboard({
       openPalette();
       return;
     }
-    if (name === "f1") {
+    if (helpKey || name === "f1") {
       setOverlay({ kind: "help" });
       setNotice(null);
-      return;
-    }
-    if (helpKey) {
-      openRuleHelp();
       return;
     }
     if (name === "/") {

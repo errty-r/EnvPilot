@@ -79,12 +79,13 @@ describe("fixes and context actions", () => {
   });
 
   test("designed empty state when there are no findings", async () => {
-    const empty = buildResult([], []);
+    const empty = { ...buildResult([], []), variables: [], files: [] };
     const { setup } = await renderApp({ result: empty });
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey("2"); // inert: no view switching
     const frame = await waitForText(setup, "No findings");
-    expect(frame).toContain("Configuration looks healthy");
+    expect(frame).toContain("│ ✓ No findings · Configuration looks healthy");
+    expect(frame).toContain("│ none");
     expect(frame).toContain("4: [Findings] · 0");
   });
 });

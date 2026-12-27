@@ -43,7 +43,7 @@ export function FooterBar(props: {
           {brand}
         </text>
       </box>
-      <box flexGrow={1} flexShrink={1} height={1} justifyContent="center">
+      <box flexDirection="row" flexGrow={1} flexShrink={1} height={1} justifyContent="center">
         <text wrapMode="none" truncate fg={C.dim}>
           {hintNodes}
         </text>

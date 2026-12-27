@@ -3,12 +3,18 @@ import { resolve as resolvePath } from "node:path";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { CliRenderer } from "@opentui/core";
 import { SYSTEM_THEME_ID, nextThemeId, resolveThemeSafe } from "@envpilot/config";
-import type { AnalysisResult, EngineClient, Finding, Fix } from "@envpilot/engine";
+import type { AnalysisResult, EngineClient, Finding, Fix, RuleInfo } from "@envpilot/engine";
 import type { Notice } from "../components";
 import { buildCommands } from "../app/commands";
 import type { AppCommand, Overlay } from "../app/types";
-import { buildFindingDetail, buildVariableDetail, type Seg } from "../lib/detail";
+import {
+  buildFindingDetail,
+  buildRuleHelpDetail,
+  buildVariableDetail,
+  type Seg,
+} from "../lib/detail";
 import { buildEditorCommand } from "../lib/editor";
+import { ruleInfoFor } from "../lib/rules";
 import { filterPalette } from "../lib/views";
 import type { AppearanceState } from "./use-appearance";
 import type { DashboardState } from "./use-dashboard";
@@ -21,6 +27,7 @@ export interface ActionsDeps {
   width: number;
   result: AnalysisResult | null;
   setResult: Dispatch<SetStateAction<AnalysisResult | null>>;
+  catalog: RuleInfo[];
   dashboard: DashboardState;
   appearance: AppearanceState;
   notice: NoticeState;
@@ -34,6 +41,7 @@ export function useAppActions({
   width,
   result,
   setResult,
+  catalog,
   dashboard,
   appearance,
   notice,
@@ -329,16 +337,24 @@ export function useAppActions({
     setOverlay({ kind: "palette", query: "", index: 0 });
   };
 
-  const openRuleHelp = (ruleId?: string) => {
-    let target = ruleId;
+  const openRuleHelp = () => {
+    let target: string | undefined;
     if (!target && activePane === "findings" && currentFinding) target = currentFinding.rule;
     if (!target && activePane === "rules" && currentRule) target = currentRule.id;
     if (!target && activePane === "variables" && currentVariable) {
       target = findings.find((finding) => finding.variable === currentVariable.name)?.rule;
     }
+    if (!target) {
+      setWarn("Select a finding or rule for rule help");
+      return;
+    }
     setNotice(null);
-    if (target) setOverlay({ kind: "ruleHelp", ruleId: target });
-    else setOverlay({ kind: "help" });
+    const info = ruleInfoFor(catalog, target);
+    setOverlay({
+      kind: "details",
+      title: `Rule help · ${info.id}`,
+      lines: buildRuleHelpDetail(info, Math.max(24, width - 4), C),
+    });
   };
 
   // Close fix confirmation dialogs when the underlying fixes changed on disk.

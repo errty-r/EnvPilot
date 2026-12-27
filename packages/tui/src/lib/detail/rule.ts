@@ -1,55 +1,31 @@
 import type { ThemeColors } from "@envpilot/config";
 import type { RuleInfo } from "@envpilot/engine";
-import type { RuleItem } from "../views";
-import { padEnd } from "../text";
-import {
-  blankLine,
-  field,
-  pushWrapped,
-  sectionTitle,
-  severityColor,
-  severityIcon,
-} from "./primitives";
+import { blankLine, pushWrapped, sectionTitle, severityColor } from "./primitives";
 import type { Seg } from "./types";
 
-export function buildRuleDetail(
-  item: RuleItem,
-  info: RuleInfo | undefined,
-  width: number,
-  colors: ThemeColors,
-): Seg[][] {
+export function buildRuleHelpDetail(info: RuleInfo, width: number, colors: ThemeColors): Seg[][] {
   const out: Seg[][] = [];
+  out.push([{ text: info.title, color: colors.cyan }]);
   out.push([
-    { text: `${severityIcon(item.severity)} `, color: severityColor(colors, item.severity) },
-    { text: item.severity.toUpperCase(), color: severityColor(colors, item.severity) },
-    { text: `  ${item.id}`, color: colors.blue },
+    { text: info.id, color: colors.blue },
+    { text: ` · ${info.category} · default severity: `, color: colors.dim },
+    { text: info.defaultSeverity, color: severityColor(colors, info.defaultSeverity) },
   ]);
   out.push(blankLine());
-  out.push([{ text: info?.title ?? item.title, color: colors.text }]);
-  out.push(field("Category", info?.category ?? item.category, colors.dim, colors));
-  out.push([
-    { text: padEnd("Occurs", 10), color: colors.dim },
-    {
-      text: item.count > 0 ? `${item.count}` : "not detected",
-      color: item.count > 0 ? colors.yellow : colors.faint,
-    },
-  ]);
-  if (info?.description) {
-    out.push(blankLine());
-    pushWrapped(out, info.description, width, colors.text);
-  }
-  if (info?.hint) {
-    out.push(blankLine());
-    pushWrapped(out, info.hint, width, colors.dim, "↳ ");
-  }
+  pushWrapped(out, info.description, width, colors.text);
+  out.push(blankLine());
+  out.push(sectionTitle("How to fix", width, colors.border));
+  pushWrapped(out, info.hint, width, colors.dim, "↳ ");
   out.push(blankLine());
   out.push(sectionTitle("Configuration", width, colors.border));
-  pushWrapped(out, `ignore = ["${item.id}"]`, width, colors.green);
-  pushWrapped(out, `ignore = ["${item.id}:VARIABLE"]`, width, colors.green);
+  pushWrapped(out, `ignore = ["${info.id}"]`, width, colors.green);
+  pushWrapped(out, `ignore = ["${info.id}:VARIABLE_NAME"]`, width, colors.green);
+  pushWrapped(out, `[severity]`, width, colors.dim);
+  pushWrapped(out, `${info.id} = "${info.defaultSeverity}"`, width, colors.green);
   out.push(blankLine());
   pushWrapped(
     out,
-    "Enter filters Findings by this rule · i ignores it · ? opens full help.",
+    "Rule help is available from the command palette. Press Esc to close.",
     width,
     colors.faint,
   );

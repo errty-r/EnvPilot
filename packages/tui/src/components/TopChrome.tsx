@@ -102,7 +102,6 @@ export function TopChrome({
         titleColor={searchOpen ? C.cyan : C.dim}
         backgroundColor={fill(C.panel)}
         paddingLeft={1}
-        paddingRight={1}
       >
         {searchOpen ? (
           <text wrapMode="none" truncate fg={C.text}>
@@ -132,7 +131,6 @@ export function TopChrome({
         titleColor={C.dim}
         backgroundColor={fill(C.panel)}
         paddingLeft={1}
-        paddingRight={1}
       >
         {searchOpen ? (
           searchDraft.trim().length === 0 ? (

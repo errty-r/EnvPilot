@@ -19,7 +19,6 @@ import {
   sortFindings,
   sortRuleItems,
   sortVariables,
-  type DataPane,
   type Pane,
 } from "../lib/views";
 
@@ -194,7 +193,7 @@ export function useDashboard({ result, catalog, clearNotice, setInfo }: Dashboar
 
   const cycleSort = () => {
     if (activePane === "coverage") return;
-    const next = nextSortMode(activePane as DataPane, sorts[activePane as DataPane]);
+    const next = nextSortMode(activePane, sorts[activePane]);
     setSorts((previous) => ({ ...previous, [activePane]: next }));
     setSelected(0);
     setInfo(`Sort: ${next}`);

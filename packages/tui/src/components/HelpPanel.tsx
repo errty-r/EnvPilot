@@ -85,10 +85,9 @@ export function HelpPanel(props: {
         </box>
         <box flexDirection="column" width="50%">
           <ShortcutGroup colors={C} title="COMMANDS & CONTEXT">
-            {row(": / Ctrl+P", "Command palette")}
+            {row(": / Ctrl+P", "Palette (rule help)")}
             {row("e", "Open file in $EDITOR")}
-            {row("?", "Rule help / this help")}
-            {row("F1", "Keyboard shortcuts")}
+            {row("? / F1", "Keyboard shortcuts")}
           </ShortcutGroup>
           <box height={1} />
           <ShortcutGroup colors={C} title="APPEARANCE">

@@ -4,7 +4,6 @@ export * from "./HelpPanel";
 export * from "./OverviewPanel";
 export * from "./PalettePanel";
 export * from "./SettingsPanel";
-export * from "./RuleHelpPanel";
 export * from "./DetailsPanel";
 export * from "./BulkFixPanel";
 export * from "./TopChrome";

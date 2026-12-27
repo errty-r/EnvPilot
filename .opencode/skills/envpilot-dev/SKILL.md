@@ -65,9 +65,11 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   numbered sections: `1: [Variables]` top-left; `2: [Files]` top-right over the
   always-compact two-column `3: [Source coverage]`; `4: [Findings]` bottom-left;
   `5: [Rules]` bottom-right. Top/bottom rows split height 50/50; the left column
-  is 58% wide. Panes butt together with zero gaps and overview panes have no
-  horizontal inner padding (marker prefix supplies the gap; coverage has one leading
-  space) and long lists window around the selection (`a–b of N · ↑↓`).
+  is 58% wide. Panes butt together with zero gaps and share one horizontal inset:
+  1 cell after the left border, 0 before the right border (top panes via paddingLeft,
+  overview panes via the 1-cell `▸`/space marker/empty-state column, coverage via
+  one leading space); overlays keep 1-cell padding on both sides; long lists window
+  around the selection (`a–b of N · ↑↓`).
   `Tab`/`Shift+Tab` and number keys `1–5` focus panes in place in `PANES` order
   (1 variables, 2 files, 3 coverage, 4 findings, 5 rules); arrows move selection.
   Coverage is focusable but read-only (`Sort: —`, `Visible: 6`; arrows/sort no-op).
@@ -78,12 +80,16 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   (live + counts, notices, or search hint/match counts). No separate Search window:
   `/` turns Filter into the active input (`Filter · search`, `Search: …▌`) and
   Status shows `Type to search…` or `Matches  N findings · N files · N variables ·
-  N rules`. Overlays (`DetailsPanel` for finding/variable details and fix
-  confirmation, rule help, help, palette, settings, bulk fix) replace the old
-  detail screens. Footer has brand left, hints centered (equal side widths when
-  room allows) and `theme · border · bg` right; notices go to Status. The command
-  palette must stay short: no per-view entries and no command per theme (themes
-  live in the Settings overlay).
+  N rules`. Overlays replace the old detail screens: `DetailsPanel` for
+  finding/variable details, fix confirmation and palette-triggered rule help;
+  `HelpPanel`, `PalettePanel`, `SettingsPanel`, `BulkFixPanel`. `?` and `F1` open
+  keyboard help from dashboard panes and detail overlays; rule help is only in the
+  command palette (`Rule help for selection`, no key hint) as a regular details
+  overlay. Footer has brand left, hints centered
+  in a row (equal side widths when room allows, also in overlays without status)
+  and `theme · border · bg` right; notices go to Status. The command palette must
+  stay short: no per-view entries and no command per theme (themes live in the
+  Settings overlay).
 - TUI layout math uses `packages/tui/src/lib/text.ts` (`truncate`, `padEnd`,
   `wrapText`, `pluralize`) so CJK/emoji/combining text stays aligned. Headless UI
   tests in `packages/tui/test/app-*.test.tsx` (shared harness in

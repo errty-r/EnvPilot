@@ -52,6 +52,11 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain(".env.local");
     expect(frame).toContain("UNUSED_KEY");
     expect(frame).toContain("EX LC CI CM CD DF");
+    // Uniform 1-cell horizontal inset from every pane border.
+    expect(frame).toContain("│ VARIABLE");
+    expect(frame).not.toContain("│  VARIABLE");
+    expect(frame).toContain("│ example");
+    expect(frame).toContain("│ .env.example");
     // Zero gaps between sections: top-row panes butt together and no blank rows.
     expect(lines[2]).toContain("╯╰");
     expect(lines[3]).toContain("╮╭");
@@ -141,6 +146,25 @@ describe("EnvPilot TUI shell", () => {
     await waitForText(setup, "▸ 5: [Rules]");
   });
 
+  test("footer hints stay centered on wide terminals and in overlays", async () => {
+    const width = 154;
+    const { setup } = await renderApp({ width, height: 40 });
+    const frame = await waitForText(setup, "Source coverage");
+    const footer = frame.split("\n").find((line) => line.includes("◆ EnvPilot v0.1.0"))!;
+    const start = footer.indexOf("↑↓ move");
+    const end = footer.indexOf("q quit") + "q quit".length;
+    expect(Math.abs((start + end) / 2 - width / 2)).toBeLessThanOrEqual(2);
+    expect(start).toBeGreaterThan(footer.indexOf("◆ EnvPilot v0.1.0") + 16);
+
+    setup.mockInput.pressKey("F1");
+    const help = await waitForText(setup, "Keyboard shortcuts");
+    const helpFooter = help.split("\n").find((line) => line.includes("◆ EnvPilot v0.1.0"))!;
+    const helpStart = helpFooter.indexOf("? / Esc");
+    const helpEnd = helpFooter.indexOf("q quit") + "q quit".length;
+    expect(Math.abs((helpStart + helpEnd) / 2 - width / 2)).toBeLessThanOrEqual(2);
+    expect(helpStart).toBeGreaterThan(helpFooter.indexOf("◆ EnvPilot v0.1.0") + 16);
+  });
+
   test("uses rounded borders by default and straight borders when configured", async () => {
     const rounded = await renderApp({ ui: { border: "rounded" } });
     const roundedFrame = await waitForText(rounded.setup, "Source coverage");
@@ -187,7 +211,7 @@ describe("EnvPilot TUI shell", () => {
     expect(help).toContain("Focus next pane");
     expect(help).toContain("Cycle severity filter");
     expect(help).toContain("Open fix / details");
-    expect(help).toContain("Command palette");
+    expect(help).toContain("Palette (rule help)");
     expect(help).toContain("Next theme");
     expect(help).toContain("Toggle background");
     expect(help).toContain("Toggle border style");

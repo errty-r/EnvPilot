@@ -11,7 +11,7 @@ function bar(count: number, max: number, width = 14): string {
 }
 
 function marker(isSelected: boolean): string {
-  return isSelected ? "▸ " : "  ";
+  return isSelected ? "▸" : " ";
 }
 
 function sevIcon(value: Severity): string {
@@ -64,8 +64,8 @@ export function OverviewPanel(props: {
   const rightW = Math.max(20, width - leftW);
   const leftInner = Math.max(14, leftW - 2);
   const rightInner = Math.max(14, rightW - 2);
-  const contentWLeft = Math.max(8, leftInner - 2);
-  const contentWRight = Math.max(8, rightInner - 2);
+  const contentWLeft = Math.max(8, leftInner - 1);
+  const contentWRight = Math.max(8, rightInner - 1);
 
   const sevColor = (value: Severity) =>
     value === "error" ? C.red : value === "warning" ? C.yellow : C.cyan;
@@ -156,7 +156,7 @@ export function OverviewPanel(props: {
         >
           <box height={1}>
             <text wrapMode="none" truncate fg={C.faint}>
-              {"  "}
+              {" "}
               {padEnd("VARIABLE", varNameWidth + 1)}
               {varHeaderCells}
               {" TYPE"}
@@ -164,7 +164,7 @@ export function OverviewPanel(props: {
           </box>
           {model.variables.length === 0 ? (
             <box height={1}>
-              <text fg={C.faint}>none</text>
+              <text fg={C.faint}> none</text>
             </box>
           ) : (
             model.variables
@@ -203,6 +203,7 @@ export function OverviewPanel(props: {
           {variablesWindow.indicator ? (
             <box height={1}>
               <text wrapMode="none" truncate fg={C.faint}>
+                {" "}
                 {variablesWindow.indicator}
               </text>
             </box>
@@ -223,7 +224,7 @@ export function OverviewPanel(props: {
           >
             {model.files.length === 0 ? (
               <box height={1}>
-                <text fg={C.faint}>none</text>
+                <text fg={C.faint}> none</text>
               </box>
             ) : (
               model.files
@@ -252,6 +253,7 @@ export function OverviewPanel(props: {
             {filesWindow.indicator ? (
               <box height={1}>
                 <text wrapMode="none" truncate fg={C.faint}>
+                  {" "}
                   {filesWindow.indicator}
                 </text>
               </box>
@@ -329,6 +331,7 @@ export function OverviewPanel(props: {
           {model.findings.length === 0 ? (
             <box height={1}>
               <text wrapMode="none" truncate fg={C.green}>
+                {" "}
                 ✓ No findings · Configuration looks healthy
               </text>
             </box>
@@ -368,6 +371,7 @@ export function OverviewPanel(props: {
           {findingsWindow.indicator ? (
             <box height={1}>
               <text wrapMode="none" truncate fg={C.faint}>
+                {" "}
                 {findingsWindow.indicator}
               </text>
             </box>
@@ -387,7 +391,7 @@ export function OverviewPanel(props: {
         >
           {model.rules.length === 0 ? (
             <box height={1}>
-              <text fg={C.faint}>none</text>
+              <text fg={C.faint}> none</text>
             </box>
           ) : (
             model.rules
@@ -419,6 +423,7 @@ export function OverviewPanel(props: {
           {rulesWindow.indicator ? (
             <box height={1}>
               <text wrapMode="none" truncate fg={C.faint}>
+                {" "}
                 {rulesWindow.indicator}
               </text>
             </box>

@@ -56,22 +56,74 @@ describe("views: files, rules and variable filtering", () => {
     expect(cleared).not.toContain("Rule: invalid-format");
   });
 
-  test("question mark opens rule help from rules.list and closes with Escape", async () => {
+  test("? opens keyboard shortcuts from every pane; rule help lives in the palette", async () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
     await focusPane(setup, "findings");
     setup.mockInput.pressKey("?");
-    const help = await waitForText(setup, "Rule help");
-    expect(help).toContain("Invalid value format");
-    expect(help).toContain("types");
-    expect(help).toContain("default severity: error");
-    expect(help).toContain("A value does not match the variable's type.");
-    expect(help).toContain('ignore = ["invalid-format"]');
-    expect(help).toContain("close rule help");
-
+    const help = await waitForText(setup, "Keyboard shortcuts");
+    expect(help).toContain("Focus pane by number");
+    expect(help).toContain("Palette (rule help)");
+    expect(help).not.toContain("Rule help ·");
+    expect(help).toContain("Esc or ? — close help");
     setup.mockInput.pressEscape();
     await Bun.sleep(30);
-    expect(setup.captureCharFrame()).not.toContain("Rule help");
+    expect(setup.captureCharFrame()).not.toContain("Keyboard shortcuts");
+
+    // Variables and Rules must open the same shortcuts overlay, not a rule popup.
+    await focusPane(setup, "variables");
+    setup.mockInput.pressKey("?");
+    const variablesHelp = await waitForText(setup, "Keyboard shortcuts");
+    expect(variablesHelp).not.toContain("Rule help ·");
+    setup.mockInput.pressEscape();
+    await Bun.sleep(30);
+
+    await focusPane(setup, "rules");
+    setup.mockInput.pressKey("?");
+    const rulesHelp = await waitForText(setup, "Keyboard shortcuts");
+    expect(rulesHelp).not.toContain("Rule help ·");
+    setup.mockInput.pressEscape();
+    await Bun.sleep(30);
+
+    await focusPane(setup, "files");
+    setup.mockInput.pressKey("?");
+    const filesHelp = await waitForText(setup, "Keyboard shortcuts");
+    expect(filesHelp).not.toContain("Rule help ·");
+    setup.mockInput.pressEscape();
+    await Bun.sleep(30);
+
+    await focusPane(setup, "coverage");
+    setup.mockInput.pressKey("?");
+    const coverageHelp = await waitForText(setup, "Keyboard shortcuts");
+    expect(coverageHelp).not.toContain("Rule help ·");
+    setup.mockInput.pressEscape();
+    await Bun.sleep(30);
+
+    // Rule documentation is available from the command palette as a detail overlay.
+    await focusPane(setup, "findings");
+    setup.mockInput.pressKey(":");
+    await waitForText(setup, "Command palette");
+    await setup.mockInput.typeText("rule help");
+    const palette = await waitForText(setup, "Rule help for selection");
+    expect(palette).not.toMatch(/Rule help for selection\s+\?/);
+    setup.mockInput.pressEnter();
+    const ruleHelp = await waitForText(setup, "Rule help · invalid-format");
+    expect(ruleHelp).toContain("Invalid value format");
+    expect(ruleHelp).toContain("types");
+    expect(ruleHelp).toContain("default severity: error");
+    expect(ruleHelp).toContain("A value does not match the variable's type.");
+    expect(ruleHelp).toContain('ignore = ["invalid-format"]');
+    expect(ruleHelp).toContain("Esc close");
+
+    // ? / F1 inside a details overlay switch to keyboard shortcuts; Esc returns to the dashboard.
+    setup.mockInput.pressKey("?");
+    await waitForText(setup, "Keyboard shortcuts");
+    setup.mockInput.pressEscape();
+    await Bun.sleep(30);
+    const afterHelp = setup.captureCharFrame();
+    expect(afterHelp).not.toContain("Keyboard shortcuts");
+    expect(afterHelp).not.toContain("Rule help · invalid-format");
+    expect(afterHelp).toContain("4: [Findings]");
   });
 
   test("Enter on Variables opens its details overlay and Escape returns to the dashboard", async () => {
@@ -105,7 +157,7 @@ describe("views: files, rules and variable filtering", () => {
     await waitForText(setup, "Source coverage");
     await focusPane(setup, "findings");
     const initial = await waitForText(setup, "of 24 · ↑↓");
-    expect(initial).toContain("1–");
+    expect(initial).toContain("│ 1–");
     expect(initial).toContain("VAR_01");
     expect(initial).toContain("4: [Findings] · 24");
 

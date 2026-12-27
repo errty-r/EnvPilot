@@ -108,7 +108,7 @@ export function buildCommands(actions: CommandActions): AppCommand[] {
     {
       id: "rule-help",
       label: "Rule help for selection",
-      keys: "?",
+      keys: "",
       keywords: "docs explain rule",
       run: () => actions.openRuleHelp(),
     },

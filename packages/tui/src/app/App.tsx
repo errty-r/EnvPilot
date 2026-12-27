@@ -8,7 +8,6 @@ import {
   PalettePanel,
   EngineErrorScreen,
   LoadingScreen,
-  RuleHelpPanel,
   SettingsPanel,
   TooSmallScreen,
   TopChrome,
@@ -22,7 +21,6 @@ import { useDashboard } from "../hooks/use-dashboard";
 import { useEngine } from "../hooks/use-engine";
 import { useAppKeyboard } from "../hooks/use-keyboard";
 import { useNotice } from "../hooks/use-notice";
-import { ruleInfoFor } from "../lib/rules";
 
 export function App({ root, client, initialUi, configPath, warnings, onQuit }: AppProps) {
   const renderer = useRenderer();
@@ -44,6 +42,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     width,
     result: engine.result,
     setResult: engine.setResult,
+    catalog: engine.catalog,
     dashboard,
     appearance,
     notice,
@@ -140,17 +139,6 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
             border={borderMode}
             height={mainHeight}
             configPath={configPath}
-          />
-        </box>
-      ) : overlay?.kind === "ruleHelp" ? (
-        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
-          <RuleHelpPanel
-            colors={C}
-            fill={fill}
-            border={borderMode}
-            height={mainHeight}
-            width={width}
-            rule={ruleInfoFor(engine.catalog, overlay.ruleId)}
           />
         </box>
       ) : overlay?.kind === "palette" ? (
