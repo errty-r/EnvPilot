@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 /**
- * Builds EnvPilot distribution artifacts into ./dist:
+ * Builds EnvPilot distribution artifacts into ./dist using AOT compilation:
  *   - envpilot-engine  (Rust, release)
- *   - envpilot         (CLI, compiled Bun binary)
- *   - envpilot-tui     (TUI, compiled Bun binary with OpenTUI)
+ *   - envpilot         (CLI, Bun AOT executable)
+ *   - envpilot-tui     (TUI, Bun AOT executable with OpenTUI)
  *
  * The TS binaries resolve `envpilot-engine` next to themselves, so `dist/` is
- * self-contained and can be copied anywhere as a unit.
+ * self-contained and can be copied anywhere as a unit. Requires Bun >= 1.5.
  */
 import { $ } from "bun";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
@@ -39,10 +39,10 @@ const compileTargets: Array<{ entry: string; out: string }> = [
 ];
 
 for (const target of compileTargets) {
-  console.log(`▸ compiling ${target.out}…`);
+  console.log(`▸ AOT-compiling ${target.out}…`);
   const outfile = join(dist, `${target.out}${exe}`);
   rmSync(outfile, { force: true });
-  await $`bun build ${target.entry} --compile --minify --outfile ${outfile}`.quiet();
+  await $`bun build ${target.entry} --compile --aot --minify --outfile ${outfile}`.quiet();
   if (process.platform !== "win32") chmodSync(outfile, 0o755);
 }
 

@@ -1,0 +1,16 @@
+{
+  "printWidth": 100,
+  "singleQuote": false,
+  "semi": true,
+  "trailingComma": "all",
+  "ignorePatterns": [
+    "dist/**",
+    "target/**",
+    "node_modules/**",
+    "fixtures/**",
+    "protocol/**",
+    ".opencode/**",
+    "AGENTS.md",
+    "README.md"
+  ]
+}
