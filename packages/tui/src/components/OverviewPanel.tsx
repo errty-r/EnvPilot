@@ -14,6 +14,10 @@ function marker(isSelected: boolean): string {
   return isSelected ? "▸" : " ";
 }
 
+function compactCoverageMin(pad: number): number {
+  return 3 + 2 + 2 * pad;
+}
+
 function sevIcon(value: Severity): string {
   return value === "error" ? "✖" : value === "warning" ? "▲" : "●";
 }
@@ -60,6 +64,9 @@ export function OverviewPanel(props: {
   const avail = Math.max(20, height);
   const rowA = Math.max(10, Math.min(avail - 10, Math.floor(avail * 0.5)));
   const rowB = Math.max(10, avail - rowA);
+  // One cell of vertical breathing room inside every section when both rows are
+  // tall enough; compact terminals keep all rows for content.
+  const pad = rowA >= 14 && rowB >= 14 ? 1 : 0;
   const leftW = Math.floor(width * 0.58);
   const rightW = Math.max(20, width - leftW);
   const leftInner = Math.max(14, leftW - 2);
@@ -79,7 +86,7 @@ export function OverviewPanel(props: {
   const varHeaderCells = ["EX", "LC", "CI", "CM", "CD", "DF"]
     .map((label) => label.padEnd(3))
     .join("");
-  const variableRows = Math.max(1, rowA - 3);
+  const variableRows = Math.max(1, rowA - 3 - 2 * pad);
   const variablesWindow = windowView(
     model.variables.length,
     active === "variables" ? selected : 0,
@@ -89,15 +96,17 @@ export function OverviewPanel(props: {
 
   // ---- 2: Files (top-right) ------------------------------------------------
   const minFilesHeight = 5;
-  const maxCoverageHeight = Math.max(5, rowA - minFilesHeight);
+  const coverageChromeRows = 2 + 2 * pad;
+  const maxCoverageHeight = Math.max(compactCoverageMin(pad), rowA - minFilesHeight);
   const compactRowsNeeded = Math.max(1, Math.ceil(model.coverage.length / 2));
-  const coverageCapacity = Math.max(1, maxCoverageHeight - 2);
+  const coverageCapacity = Math.max(1, maxCoverageHeight - coverageChromeRows);
   const coverageRows = Math.min(compactRowsNeeded, coverageCapacity);
   const showCoverageTotals =
-    coverageCapacity > coverageRows && rowA - (coverageRows + 3) >= minFilesHeight;
-  const coverageHeight = coverageRows + 2 + (showCoverageTotals ? 1 : 0);
+    coverageCapacity > coverageRows &&
+    rowA - (coverageRows + coverageChromeRows + 1) >= minFilesHeight;
+  const coverageHeight = coverageRows + coverageChromeRows + (showCoverageTotals ? 1 : 0);
   const filesHeight = Math.max(minFilesHeight, rowA - coverageHeight);
-  const fileRowCount = Math.max(1, filesHeight - 2);
+  const fileRowCount = Math.max(1, filesHeight - 2 - 2 * pad);
   const fileBarWidth = Math.max(4, Math.min(10, contentWRight - 20));
   const filePathWidth = Math.max(8, contentWRight - fileBarWidth - 4);
   const maxFileCount = Math.max(1, ...model.files.map((file) => file.count));
@@ -117,7 +126,7 @@ export function OverviewPanel(props: {
   const coverageLabelWidth = Math.max(4, coverageCellWidth - coverageCountWidth - 1);
 
   // ---- 4: Findings (bottom-left) -------------------------------------------
-  const findingRowCount = Math.max(1, rowB - 2);
+  const findingRowCount = Math.max(1, rowB - 2 - 2 * pad);
   const findingRuleWidth = Math.max(9, Math.min(17, Math.floor(contentWLeft * 0.36)));
   const findingVarWidth = Math.max(7, Math.min(12, Math.floor(contentWLeft * 0.26)));
   const findingsWindow = windowView(
@@ -153,6 +162,8 @@ export function OverviewPanel(props: {
           title={paneTitle(1, "Variables", model.variables.length, active === "variables")}
           titleColor={paneTitleColor("variables")}
           backgroundColor={fill(C.panel)}
+          paddingTop={pad}
+          paddingBottom={pad}
         >
           <box height={1}>
             <text wrapMode="none" truncate fg={C.faint}>
@@ -221,6 +232,8 @@ export function OverviewPanel(props: {
             title={paneTitle(2, "Files", model.files.length, active === "files")}
             titleColor={paneTitleColor("files")}
             backgroundColor={fill(C.panel)}
+            paddingTop={pad}
+            paddingBottom={pad}
           >
             {model.files.length === 0 ? (
               <box height={1}>
@@ -270,6 +283,8 @@ export function OverviewPanel(props: {
             title={paneTitle(3, "Source coverage", null, active === "coverage")}
             titleColor={paneTitleColor("coverage")}
             backgroundColor={fill(C.panel)}
+            paddingTop={pad}
+            paddingBottom={pad}
           >
             {Array.from({ length: coverageRows }).map((_, row) => (
               <box key={`cov:${row}`} height={1}>
@@ -327,6 +342,8 @@ export function OverviewPanel(props: {
           title={paneTitle(4, "Findings", model.findings.length, active === "findings")}
           titleColor={paneTitleColor("findings")}
           backgroundColor={fill(C.panel)}
+          paddingTop={pad}
+          paddingBottom={pad}
         >
           {model.findings.length === 0 ? (
             <box height={1}>
@@ -388,6 +405,8 @@ export function OverviewPanel(props: {
           title={paneTitle(5, "Rules", model.rules.length, active === "rules")}
           titleColor={paneTitleColor("rules")}
           backgroundColor={fill(C.panel)}
+          paddingTop={pad}
+          paddingBottom={pad}
         >
           {model.rules.length === 0 ? (
             <box height={1}>

@@ -60,6 +60,10 @@ describe("EnvPilot TUI shell", () => {
     // Zero gaps between sections: top-row panes butt together and no blank rows.
     expect(lines[2]).toContain("╯╰");
     expect(lines[3]).toContain("╮╭");
+    // One-cell vertical padding inside sections on tall terminals: a blank inner
+    // row sits between the grid's top border and the first header/data row.
+    expect(lines[4]).not.toContain("VARIABLE");
+    expect(lines[5]).toContain("│ VARIABLE");
     expect(lines.slice(0, -1).every((line) => line.trim().length > 0)).toBe(true);
     expect(frame).toContain("↑↓ move");
     expect(frame).toContain("Tab pane");

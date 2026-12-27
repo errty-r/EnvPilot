@@ -222,7 +222,10 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   border (overlays such as `HelpPanel`/`DetailsPanel` keep 1-cell inner padding on
   both sides). Top panes get the inset from `paddingLeft={1}`, focusable overview
   panes from a 1-cell selection marker/header/empty-state prefix (`▸` or space; no
-  extra padding), and coverage from one leading space. The two top panes are
+  extra padding), and coverage from one leading space. When both grid rows have at
+  least 14 cells (terminal height ≥ 32), all five grid panes also get 1-cell
+  `paddingTop`/`paddingBottom` so content matches that horizontal inset; compact
+  terminals skip vertical padding to keep every data row. The two top panes are
   `Filter` (active search/kind/file/rule filters plus the focused pane's sort and
   visible count, growing 44–56% of the width to fit; search turns it into the
   active input with title `Filter · search`)

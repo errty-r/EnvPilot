@@ -68,8 +68,9 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   is 58% wide. Panes butt together with zero gaps and share one horizontal inset:
   1 cell after the left border, 0 before the right border (top panes via paddingLeft,
   overview panes via the 1-cell `▸`/space marker/empty-state column, coverage via
-  one leading space); overlays keep 1-cell padding on both sides; long lists window
-  around the selection (`a–b of N · ↑↓`).
+  one leading space); when both grid rows are ≥14 cells tall, grid panes also get
+  1-cell top/bottom padding (compact terminals skip it); overlays keep 1-cell
+  padding on both sides; long lists window around the selection (`a–b of N · ↑↓`).
   `Tab`/`Shift+Tab` and number keys `1–5` focus panes in place in `PANES` order
   (1 variables, 2 files, 3 coverage, 4 findings, 5 rules); arrows move selection.
   Coverage is focusable but read-only (`Sort: —`, `Visible: 6`; arrows/sort no-op).
