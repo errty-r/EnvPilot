@@ -55,9 +55,9 @@ Responses echo `id`; server-initiated notifications have `method` and no `id`
    `crates/envpilot-core/src/lib.rs` and `fix.rs`.
 2. Update `protocol/schema.json` (`required`, `properties`, `$defs`).
 3. Update `packages/engine/src/protocol.ts`.
-4. Update consumers: `packages/cli/src/format.ts` (pretty, github, sarif, json) and
-   `packages/tui/src/app.tsx` (detail lines, matrix). TypeScript will point at the
-   missing places.
+4. Update consumers: `packages/cli/src/format/` (`pretty`, `github`, `sarif`,
+   `json`) and `packages/tui/src/lib/detail/` + `packages/tui/src/app/` (detail
+   lines, dashboard data). TypeScript will point at the missing places.
 5. Update tests: `crates/envpilot-core/tests/analyze.rs`,
    `packages/cli/test/format.test.ts`, `packages/engine/test/client.test.ts`.
 

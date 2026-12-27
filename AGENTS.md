@@ -12,12 +12,24 @@ crates/envpilot-core/     Rust library: parsers, rules catalog, fixes, suppressi
 crates/envpilot-engine/   Rust binary: `analyze`, `serve` (JSON-RPC over stdio)
 protocol/schema.json      Source of truth for the engine protocol (v1)
 packages/config/          @envpilot/config: theme registry + TOML app settings (shared by CLI and TUI)
+  src/themes/             types.ts, palettes.ts (data only), index.ts (resolution helpers)
 packages/engine/          TS client for the engine + protocol types
-packages/cli/             `envpilot` CLI (commander), compiled with `bun build --compile`
-packages/tui/             OpenTUI + React terminal UI, compiled with `bun build --compile`
-scripts/build.ts          Builds dist/ (Rust engine + both Bun binaries)
+packages/cli/             `envpilot` CLI (commander), AOT-compiled with Bun
+  src/commands/           one module per command (`check`, `fix`, `init`, `config`, `tui`, `themes`)
+  src/format/             pretty/github/json/sarif formatters behind format/index.ts
+  src/lib/                terminal styling, analysis options, fix preview, TUI launcher
+  src/program.ts          commander wiring; src/index.ts is only the entrypoint
+packages/tui/             OpenTUI + React terminal UI, AOT-compiled with Bun
+  src/app/                App.tsx (composition/render), types, chrome helpers, command list
+  src/components/         UI panels and chrome (TopChrome, FooterBar, OverviewPanel, overlays, screen states)
+  src/hooks/              state/effects: use-engine, use-appearance, use-dashboard, use-actions, use-keyboard, use-notice
+  src/lib/                pure helpers: views/ (filters/sorts/overview), detail/ (detail lines), text, editor, rules, args
+scripts/compile.ts        AOT builds dist/ (Rust engine + both Bun executables)
 fixtures/                 Small example projects used by tests and manual checks
 .opencode/skills/         Project skills: dev workflow, adding rules, evolving protocol
+.oxlintrc.json            oxlint config (dev-only linter)
+.oxfmtrc.json             oxfmt config (dev-only formatter)
+.bun-version              Pinned Bun toolchain version (1.5.0)
 ```
 
 Dependency direction is strictly one-way: `core ← engine ← TS clients`,
@@ -35,14 +47,25 @@ cargo build -p envpilot-engine         # debug engine -> target/debug/envpilot-e
 cargo build --release -p envpilot-engine
 
 bun install                            # TS dependencies (Bun workspaces)
-bun run typecheck                      # tsc --noEmit for all packages
+bun run format                         # format code with oxfmt (dev-only)
+bun run format:check                   # verify formatting in CI
+bun run lint                           # lint with oxlint (dev-only)
+bun run lint:fix                       # auto-fix safe lint issues
+bun run typecheck                      # tsc --noEmit for packages, tests and scripts
+bun run check                          # format:check + lint + typecheck
 bun test                               # TS unit + integration tests (needs engine binary)
-bun run build                          # cargo release engine + dist/ binaries
+bun run compile                        # cargo release engine + AOT Bun binaries into dist/
+bun run build                          # alias for `bun run compile`
+bun run build:ts                       # AOT-compile TS binaries only (reuse release engine)
 bun run packages/cli/src/index.ts check fixtures/basic --no-color   # run CLI from source
 bun run packages/tui/src/index.tsx fixtures/basic                   # run TUI from source (needs a TTY)
 ```
 
-`scripts/build.ts` copies `envpilot`, `envpilot-tui` and `envpilot-engine` into `dist/`.
+`oxlint` and `oxfmt` are root **devDependencies only** — never add them (or their
+configs) to runtime/client dependencies or dist artifacts. `scripts/compile.ts` builds
+the Rust engine and AOT-compiles the CLI/TUI with `bun build --compile --aot`, then
+copies `envpilot`, `envpilot-tui` and `envpilot-engine` into `dist/`. Requires
+Bun ≥ 1.5 (pinned in `.bun-version` and CI).
 Compiled binaries look for the engine next to themselves; `ENVPILOT_ENGINE` and
 `ENVPILOT_TUI_BIN` override binary discovery. In a dev checkout the TS client
 prefers `target/debug/envpilot-engine` over `target/release`.
@@ -82,6 +105,10 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 - **The interface is English-only.** All CLI help/messages, TUI labels, hints and
   docs are written in English. Engine messages are English too. Do not reintroduce
   Russian strings into user-facing output.
+- **Lint and format stay clean.** Run `bun run check` (oxfmt check + oxlint +
+  typecheck) before handing off. `oxlint`/`oxfmt` are development tools only; do not
+  move them to runtime dependencies. Keep source organized by concern in the folders
+  listed above (commands/formatters in CLI, app/components/hooks/lib in TUI).
 
 ## How the pieces fit
 
@@ -115,9 +142,10 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 
 ## UI and themes
 
-- `packages/config/src/themes.ts` is the single theme registry: many dark and light
-  palettes plus the special `system` theme (`SYSTEM_THEME_ID`). Every theme must
-  define all `ThemeColors` keys as hex values.
+- `packages/config/src/themes/` is the single theme registry: `types.ts` (theme
+  types + `SYSTEM_THEME_ID`), `palettes.ts` (data-only dark/light palettes) and
+  `index.ts` (lookup/resolution helpers). Every theme must define all `ThemeColors`
+  keys as hex values.
 - `system` follows the terminal the way OpenCode's TUI does: on mount (and when
   `CliRenderEvents.PALETTE` / `THEME_MODE` fire) the TUI calls
   `renderer.getPalette({ size: 256 })`. Mode priority is palette background
@@ -127,21 +155,28 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   palettes are used. Pure logic lives in `packages/config/src/terminal-theme.ts`.
 - Border style: `[ui] border = "rounded" | "straight"` (or `--border`) maps to
   OpenTUI `borderStyle` `"rounded"` / `"single"` through `borderStyleFor()` in
-  `components.tsx`. `s` cycles it in the TUI.
+  `packages/tui/src/components/types.ts`. `s` cycles it in the TUI.
 - Transparency: `background = false` (or `--no-background`) makes the TUI paint no
   background at all — no `backgroundColor` on bars, panels, rows or the root, and
   selection is shown with a `▸` marker instead of a highlight fill. The renderer is
   created with `backgroundColor: "transparent"`; the root box only fills the screen
   when backgrounds are enabled. Keep this split when adding renderables.
-- TUI architecture: `app.tsx` holds state, effects, commands and key handling;
-  `components.tsx` renders chrome and overlays (`FooterBar`, `OverviewPanel`,
-  `DetailsPanel`, `PalettePanel`, `SettingsPanel`, `RuleHelpPanel`, `BulkFixPanel`,
-  `HelpPanel`); `lib/views.ts` has pure view models (filtering,
-  sorting, files/rules/overview aggregation, palette filtering); `lib/detail.ts`
-  builds detail-pane lines; `lib/editor.ts` builds `$EDITOR` commands; `lib/text.ts`
-  has display-width aware `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use
-  them, not `.length`, for layout math). `index.tsx` owns renderer/client lifecycle;
-  `args.ts` parses `--theme`, `--[no-]background`, `--border`, `--config`, `--help`.
+- TUI architecture: `src/app/App.tsx` composes hooks and renders the screen;
+  `src/app/types.ts` holds app/overlay types, constants and `AppProps`;
+  `src/app/chrome.ts` builds footer hints/notices; `src/app/commands.ts` builds the
+  command palette list. `src/hooks/` owns state and effects: `use-engine` (analyze +
+  watcher), `use-appearance` (theme/palette/border/background), `use-dashboard`
+  (filters/search/sorts/derived views), `use-actions` (overlays, fixes, editor,
+  palette), `use-keyboard` (key handling), `use-notice` (status notices).
+  `src/components/` renders chrome and overlays (`TopChrome`, `FooterBar`,
+  `OverviewPanel`, `DetailsPanel`, `PalettePanel`, `SettingsPanel`, `RuleHelpPanel`,
+  `BulkFixPanel`, `HelpPanel`, `ScreenStates`). `src/lib/views/` has pure view models
+  (`findings`, `variables`, `files`, `rules`, `overview`, `query`, `sorting`,
+  `types`); `src/lib/detail/` builds detail-pane lines; `src/lib/editor.ts` builds
+  `$EDITOR` commands; `src/lib/rules.ts` resolves rule help; `src/lib/text.ts` has
+  display-width aware `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use them,
+  not `.length`, for layout math). `index.tsx` owns renderer/client lifecycle;
+  `lib/args.ts` parses `--theme`, `--[no-]background`, `--border`, `--config`, `--help`.
 - Single-screen dashboard: there is **no view switching** and no separate list/detail
   screens. The only screen is the `OverviewPanel` grid with five numbered sections:
   `1: [Variables]` (presence matrix) top-left; `2: [Files]` top-right above the
@@ -198,7 +233,9 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 - Minimum supported grid is 64 × 24 cells; below that the TUI shows a polite
   "Terminal too small" screen and recovers on resize. All screens (loading, error,
   empty, help, fix dialog) have designed states.
-- Headless TUI tests live in `packages/tui/test/app.test.tsx` and use
+- Headless TUI tests live in `packages/tui/test/app-*.test.tsx` (shell, dashboard,
+  overlays, actions) with shared fixtures/render helpers in
+  `packages/tui/test/helpers/app-harness.tsx`; they use
   `@opentui/react/test-utils` with a fake engine client (`testRender`, `mockInput`,
   `captureCharFrame`, `captureSpans`). Extend them when changing the UI.
 - While a confirmation dialog is open and files change, the dialog closes instead of
@@ -214,5 +251,5 @@ Rule ids are lowercase kebab-case and stable; users suppress them via `ignore`.
 
 ## Environment
 
-Bun ≥ 1.4, Rust ≥ 1.98 (edition 2024, required by oxc 0.164), Node not required.
+Bun ≥ 1.5 (pinned in `.bun-version`; AOT compilation needs 1.5+), Rust ≥ 1.98 (edition 2024, required by oxc 0.164), Node not required.
 README/user documentation is intentionally written after the feature set stabilises.

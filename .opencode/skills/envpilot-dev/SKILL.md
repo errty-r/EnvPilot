@@ -16,7 +16,10 @@ live in `packages/config` (`@envpilot/config`) and are imported by CLI and TUI.
 cargo test -p envpilot-core                  # fast: rules, parsers, fixes
 cargo test --workspace                       # + engine unit tests
 cargo build -p envpilot-engine               # debug binary used by TS clients
-bun run typecheck                            # tsc --noEmit, whole workspace
+bun run format                               # format with oxfmt (dev-only)
+bun run lint                                 # lint with oxlint (dev-only)
+bun run typecheck                            # tsc --noEmit, whole workspace (incl. tests)
+bun run check                                # format:check + lint + typecheck
 bun test                                     # TS tests; needs the engine binary
 ```
 
@@ -47,7 +50,7 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   `~/.config/envpilot/config.toml`. `envpilot config init|path|show` manages it.
   `[ui] theme = "system" | <theme id>`, `background = true|false`,
   `border = "rounded" | "straight"`.
-- Themes are data-only in `packages/config/src/themes.ts`; `system` mirrors
+- Themes are data-only in `packages/config/src/themes/palettes.ts` (+ `types.ts`, `index.ts`); `system` mirrors
   OpenCode: `renderer.getPalette({ size: 256 })` + `CliRenderEvents.PALETTE` /
   `THEME_MODE`, mode from palette background → `themeMode` → `COLORFGBG` → dark, and
   a palette derived from the terminal's own bg/fg/ANSI colors when available
@@ -57,8 +60,8 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   Minimum supported grid is 64 × 24; below that the TUI shows a "Terminal too small"
   screen. The `?` overlay lists all shortcuts; keep it in sync when adding keys.
 - EnvPilot is a **single-screen dashboard**: no view switching, no separate
-  list/detail screens, no `1–5` view keys. `OverviewPanel` in `components.tsx`
-  (model from `buildOverview(..., query, options)` in `lib/views.ts`) tiles five
+  list/detail screens. `OverviewPanel` in `components/OverviewPanel.tsx`
+  (model from `buildOverview(..., query, options)` in `lib/views/overview.ts`) tiles five
   numbered sections: `1: [Variables]` top-left; `2: [Files]` top-right over the
   always-compact two-column `3: [Source coverage]`; `4: [Findings]` bottom-left;
   `5: [Rules]` bottom-right. Top/bottom rows split height 50/50; the left column
@@ -83,8 +86,9 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   live in the Settings overlay).
 - TUI layout math uses `packages/tui/src/lib/text.ts` (`truncate`, `padEnd`,
   `wrapText`, `pluralize`) so CJK/emoji/combining text stays aligned. Headless UI
-  tests in `packages/tui/test/app.test.tsx` use `@opentui/react/test-utils` with a
-  fake engine client — run `bun test packages/tui` after any UI change.
+  tests in `packages/tui/test/app-*.test.tsx` (shared harness in
+  `test/helpers/app-harness.tsx`) use `@opentui/react/test-utils` with a fake engine
+  client — run `bun test packages/tui` after any UI change.
 - Test transparency by running the TUI with `--no-background` (or
   `background = false`) under `script` and asserting the log contains no
   `48;2;…` / `48;5;…` background sequences, e.g.:
@@ -95,13 +99,23 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
 ## Full build (dist/)
 
 ```sh
-bun run build            # cargo release + scripts/build.ts -> dist/{envpilot,envpilot-tui,envpilot-engine}
-bun run scripts/build.ts # reuse existing release engine (cargo build still runs; harmless)
+bun run compile          # cargo release engine + Bun AOT binaries -> dist/
+bun run build            # alias for `bun run compile`
+bun run build:ts         # AOT-compile TS binaries only (`scripts/compile.ts --skip-rust`)
 ```
 
-Compiled binaries resolve `envpilot-engine` from the same directory. Override with
-`ENVPILOT_ENGINE=/path/to/engine`. `envpilot tui` finds `envpilot-tui` next to
-itself, or falls back to the workspace source entry in a dev checkout.
+`scripts/compile.ts` uses `bun build --compile --aot` (Bun ≥ 1.5, pinned in
+`.bun-version`) and copies `envpilot`, `envpilot-tui` and `envpilot-engine` into
+`dist/`. Compiled binaries resolve `envpilot-engine` from the same directory.
+Override with `ENVPILOT_ENGINE=/path/to/engine`. `envpilot tui` finds
+`envpilot-tui` next to itself, or falls back to the workspace source entry in a
+dev checkout.
+
+`oxlint` and `oxfmt` are root devDependencies only; they are never bundled into the
+CLI/TUI binaries. Code layout: CLI commands in `packages/cli/src/commands/`,
+formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
+`components/`, state/effects in `hooks/`, pure logic in `lib/views/` and
+`lib/detail/`. Keep new files in these folders rather than growing monoliths.
 
 ## Debugging tips
 
@@ -122,7 +136,7 @@ itself, or falls back to the workspace source entry in a dev checkout.
 
 1. `cargo test --workspace` passes.
 2. `cargo build -p envpilot-engine` succeeds (TS tests use the debug binary).
-3. `bun run typecheck` and `bun test` pass.
+3. `bun run check` (format:check + lint + typecheck) and `bun test` pass.
 4. If behavior or UI changed, run the CLI/TUI against `fixtures/basic` (or a temp
    copy when applying fixes) and check the rendered output. For TUI changes also
    smoke-test `--theme <id>`, `--no-background` and `--border straight` under
