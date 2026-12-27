@@ -228,25 +228,62 @@ program
     process.exit(exitCodeFor(applied.result, "warning"));
   });
 
+const PROJECT_CONFIG_TEMPLATE = `# EnvPilot project configuration. Every key is optional.
+# UI preferences live in the user config: run \`envpilot config path\`.
+
+# Variables that must be set in local env files.
+required = []
+
+# Suppress findings by rule ("unused-example") or rule and variable ("missing-ci:OPTIONAL").
+ignore = []
+
+# Paths excluded from code scanning, relative to the project root.
+exclude = []
+
+# Value types: "string", "int", "port", "url", "bool", "email", or an enum table:
+# [types.NODE_ENV]
+# enum = ["development", "test", "production"]
+[types]
+# PORT = "port"
+# API_URL = "url"
+
+# Severity overrides per rule: "error", "warning", "info".
+[severity]
+# "missing-ci" = "info"
+`;
+
 program
   .command("init")
-  .description("создать файл настроек envpilot.json")
-  .argument("[path]", "корень проекта", ".")
-  .action((path: string) => {
+  .description("create a project configuration file (envpilot.toml)")
+  .argument("[path]", "project root", ".")
+  .option("--json", "create the legacy envpilot.json format instead", false)
+  .action((path: string, options: { json: boolean }) => {
     const root = resolve(path);
-    const target = join(root, "envpilot.json");
-    if (existsSync(target)) {
-      fail(`envpilot.json уже существует: ${target}`);
+    if (options.json) {
+      const target = join(root, "envpilot.json");
+      if (existsSync(target)) {
+        fail(`envpilot.json already exists: ${target}`);
+      }
+      const template = {
+        types: {},
+        required: [],
+        ignore: [],
+        severity: {},
+        exclude: [],
+      };
+      writeFileSync(target, `${JSON.stringify(template, null, 2)}\n`);
+      console.log(`Created ${target}`);
+      return;
     }
-    const template = {
-      types: {},
-      required: [],
-      ignore: [],
-      severity: {},
-      exclude: [],
-    };
-    writeFileSync(target, `${JSON.stringify(template, null, 2)}\n`);
-    console.log(`Создан ${target}`);
+    const target = join(root, "envpilot.toml");
+    if (existsSync(target)) {
+      fail(`envpilot.toml already exists: ${target}`);
+    }
+    if (existsSync(join(root, "envpilot.json"))) {
+      fail(`envpilot.json already exists in ${root}; envpilot.toml would take precedence over it`);
+    }
+    writeFileSync(target, PROJECT_CONFIG_TEMPLATE);
+    console.log(`Created ${target}`);
   });
 
 program

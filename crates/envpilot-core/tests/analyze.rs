@@ -381,3 +381,64 @@ fn missing_required_from_config() {
     );
     assert_eq!(rules_for(&result, "required-empty").len(), 1);
 }
+
+#[test]
+fn toml_project_config_is_applied() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "envpilot.toml",
+        r#"
+required = ["REQUIRED_KEY"]
+ignore = ["missing-example"]
+exclude = ["ignored"]
+
+[types]
+CALLBACK = "url"
+
+[severity]
+invalid-format = "warning"
+"#,
+    );
+    write(root, ".env.example", "CALLBACK=https://example.com\n");
+    write(root, ".env.local", "CALLBACK=not-a-url\n");
+    write(
+        root,
+        "src/a.ts",
+        "console.log(process.env.CALLBACK, process.env.IGNORED_FILE_VAR);\n",
+    );
+    write(
+        root,
+        "ignored/b.ts",
+        "console.log(process.env.IGNORED_CODE_VAR);\n",
+    );
+
+    let result = analyze_project(root);
+
+    let invalid = rules_for(&result, "invalid-format");
+    assert_eq!(invalid.len(), 1, "{:?}", result.findings);
+    assert_eq!(invalid[0].variable.as_deref(), Some("CALLBACK"));
+    assert_eq!(invalid[0].severity, Severity::Warning);
+    assert_eq!(invalid[0].file.as_deref(), Some(".env.local"));
+
+    // `ignore = ["missing-example"]` suppresses the rule globally.
+    assert!(rules_for(&result, "missing-example").is_empty());
+    // Excluded directories are not scanned for code reads.
+    assert!(
+        !result
+            .variables
+            .iter()
+            .any(|v| v.name == "IGNORED_CODE_VAR")
+    );
+    assert!(
+        result
+            .variables
+            .iter()
+            .any(|v| v.name == "IGNORED_FILE_VAR")
+    );
+    // `required` from TOML works.
+    let required = rules_for(&result, "missing-required");
+    assert_eq!(required.len(), 1);
+    assert_eq!(required[0].variable.as_deref(), Some("REQUIRED_KEY"));
+}

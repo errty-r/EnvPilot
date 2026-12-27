@@ -85,15 +85,25 @@ describe("envpilot CLI", () => {
     expect(readFileSync(join(temp, ".env.example"), "utf8")).toContain("MISSING_VAR=");
   });
 
-  test("init creates envpilot.json and refuses to overwrite", async () => {
+  test("init creates envpilot.toml and refuses to overwrite", async () => {
     const temp = copyFixture();
     const first = await run(["init", temp]);
     expect(first.code).toBe(0);
-    expect(existsSync(join(temp, "envpilot.json"))).toBe(true);
-    const parsed = JSON.parse(readFileSync(join(temp, "envpilot.json"), "utf8"));
-    expect(parsed.required).toEqual([]);
+    expect(existsSync(join(temp, "envpilot.toml"))).toBe(true);
+    const toml = readFileSync(join(temp, "envpilot.toml"), "utf8");
+    expect(toml).toContain("required = []");
+    expect(toml).toContain("[types]");
+    expect(toml).toContain("[severity]");
     const second = await run(["init", temp]);
     expect(second.code).toBe(2);
+  });
+
+  test("init --json creates the legacy envpilot.json format", async () => {
+    const temp = copyFixture();
+    const res = await run(["init", temp, "--json"]);
+    expect(res.code).toBe(0);
+    const parsed = JSON.parse(readFileSync(join(temp, "envpilot.json"), "utf8"));
+    expect(parsed.required).toEqual([]);
   });
 
   test("check on a missing path exits with usage error", async () => {
