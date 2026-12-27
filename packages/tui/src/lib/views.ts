@@ -316,8 +316,24 @@ export interface OverviewModel {
   };
 }
 
-export function buildOverview(result: AnalysisResult, catalog: RuleInfo[]): OverviewModel {
-  const findings: OverviewFinding[] = sortFindings(result.findings, "severity").map((finding) => ({
+export function buildOverview(
+  result: AnalysisResult,
+  catalog: RuleInfo[],
+  query = "",
+): OverviewModel {
+  const trimmed = query.trim();
+  const searchFindings = trimmed
+    ? filterFindings(result.findings, {
+        severity: "all",
+        search: trimmed,
+        file: null,
+        rule: null,
+      })
+    : result.findings;
+  const filteredResult: AnalysisResult =
+    trimmed.length > 0 ? { ...result, findings: searchFindings } : result;
+
+  const findings: OverviewFinding[] = sortFindings(searchFindings, "severity").map((finding) => ({
     severity: finding.severity,
     rule: finding.rule,
     ...(finding.variable ? { variable: finding.variable } : {}),
@@ -325,7 +341,13 @@ export function buildOverview(result: AnalysisResult, catalog: RuleInfo[]): Over
       ? `${finding.file}${finding.line !== undefined ? `:${finding.line}` : ""}`
       : "project",
   }));
-  const rules: BarItem[] = buildRuleItems(result, catalog)
+  const rules: BarItem[] = buildRuleItems(filteredResult, catalog)
+    .filter(
+      (rule) =>
+        !trimmed ||
+        rule.count > 0 ||
+        matchesQuery([rule.id, rule.title, rule.category], trimmed),
+    )
     .sort(
       (a, b) =>
         b.count - a.count ||
@@ -333,12 +355,18 @@ export function buildOverview(result: AnalysisResult, catalog: RuleInfo[]): Over
         compareText(a.id, b.id),
     )
     .map((rule) => ({ label: rule.id, count: rule.count, severity: rule.severity }));
-  const files: BarItem[] = buildFileItems(result)
+  const files: BarItem[] = buildFileItems(filteredResult)
+    .filter((file) => !trimmed || file.total > 0 || matchesQuery([file.path, file.kind], trimmed))
     .sort((a, b) => b.total - a.total || compareText(a.path, b.path))
     .map((file) => ({ label: file.path, count: file.total }));
+  const sourceVariables = trimmed
+    ? result.variables.filter((variable) =>
+        matchesQuery([variable.name, formatValueType(variable.valueType), variable.typeSource], trimmed),
+      )
+    : result.variables;
   const variables: OverviewVariable[] = sortVariables(
-    result.variables,
-    result.findings,
+    sourceVariables,
+    searchFindings,
     "",
     "severity",
   ).map((variable) => ({
@@ -364,11 +392,11 @@ export function buildOverview(result: AnalysisResult, catalog: RuleInfo[]): Over
 
   return {
     bySeverity: {
-      error: result.findings.filter((f) => f.severity === "error").length,
-      warning: result.findings.filter((f) => f.severity === "warning").length,
-      info: result.findings.filter((f) => f.severity === "info").length,
+      error: searchFindings.filter((f) => f.severity === "error").length,
+      warning: searchFindings.filter((f) => f.severity === "warning").length,
+      info: searchFindings.filter((f) => f.severity === "info").length,
     },
-    totalFindings: result.findings.length,
+    totalFindings: searchFindings.length,
     findings,
     rules,
     files,

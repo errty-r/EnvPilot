@@ -33,7 +33,6 @@ import {
   OverviewPanel,
   PalettePanel,
   RuleHelpPanel,
-  SearchPanel,
   SettingsPanel,
   borderStyleFor,
   listColumnHeader,
@@ -50,7 +49,7 @@ import {
   severityIcon,
 } from "./lib/detail";
 import { buildEditorCommand } from "./lib/editor";
-import { padEnd, pluralize, truncate, wrapText } from "./lib/text";
+import { displayWidth, padEnd, pluralize, truncate, wrapText } from "./lib/text";
 import {
   VIEWS,
   VIEW_LABELS,
@@ -265,21 +264,24 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
 
   const searchCounts = useMemo(() => {
     if (!result) return { findings: 0, files: 0, variables: 0, rules: 0 };
+    const matchedFindings = filterFindings(findings, {
+      severity: "all",
+      search: effectiveSearch,
+      file: null,
+      rule: null,
+    });
+    const filteredResult = { ...result, findings: matchedFindings };
+    const query = effectiveSearch.trim();
     return {
-      findings: filterFindings(findings, {
-        severity: "all",
-        search: effectiveSearch,
-        file: null,
-        rule: null,
-      }).length,
-      files: buildFileItems(result).filter((item) =>
-        matchesQuery([item.path, item.kind], effectiveSearch),
+      findings: matchedFindings.length,
+      files: buildFileItems(filteredResult).filter(
+        (item) => !query || item.total > 0 || matchesQuery([item.path, item.kind], query),
       ).length,
       variables: variablesAll.filter((v) =>
         matchesQuery([v.name, formatValueType(v.valueType), v.typeSource], effectiveSearch),
       ).length,
-      rules: buildRuleItems(result, catalog).filter((item) =>
-        matchesQuery([item.id, item.title, item.category], effectiveSearch),
+      rules: buildRuleItems(filteredResult, catalog).filter(
+        (item) => !query || item.count > 0 || matchesQuery([item.id, item.title, item.category], query),
       ).length,
     };
   }, [result, findings, variablesAll, catalog, effectiveSearch]);
@@ -316,8 +318,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     return sortRuleItems(all, sorts.rules);
   }, [result, catalog, effectiveSearch, sorts.rules]);
   const overview = useMemo(
-    () => (result ? buildOverview(result, catalog) : null),
-    [result, catalog],
+    () => (result ? buildOverview(result, catalog, effectiveSearch) : null),
+    [result, catalog, effectiveSearch],
   );
 
   const listLength =
@@ -912,8 +914,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           flexDirection="column"
           alignItems="center"
           justifyContent="center"
-          paddingLeft={2}
-          paddingRight={2}
+          paddingLeft={1}
+          paddingRight={1}
         >
           <text fg={C.red}>✖ Could not start the analysis engine</text>
           <text> </text>
@@ -944,8 +946,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           flexDirection="column"
           alignItems="center"
           justifyContent="center"
-          paddingLeft={2}
-          paddingRight={2}
+          paddingLeft={1}
+          paddingRight={1}
         >
           <text fg={C.cyan}>◆</text>
           <text fg={C.text}>Analyzing project…</text>
@@ -957,18 +959,16 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
 
   // ---- layout numbers -------------------------------------------------------
   const mainHeight = Math.max(1, height - 5);
-  const overviewView = view === "overview";
-  // Outside Overview, an active search opens a separate Search window above the panels.
-  const listAreaHeight = searchOpen && !overviewView ? Math.max(8, mainHeight - 6) : mainHeight;
+  const listAreaHeight = mainHeight;
   const panelContentHeight = Math.max(1, listAreaHeight - 2);
   const visibleRows = Math.max(1, panelContentHeight - 2);
   const detailRows = panelContentHeight;
   const gap = 1;
-  const availableWidth = Math.max(1, width - 2 - gap);
+  const availableWidth = Math.max(1, width - gap);
   const leftWidth = Math.max(30, Math.min(Math.floor(availableWidth * 0.58), availableWidth - 24));
   const rightWidth = Math.max(22, availableWidth - leftWidth);
-  const leftInner = Math.max(8, leftWidth - 6);
-  const rightInner = Math.max(8, rightWidth - 6);
+  const leftInner = Math.max(8, leftWidth - 4);
+  const rightInner = Math.max(8, rightWidth - 4);
   const start = Math.max(
     0,
     Math.min(selected - Math.floor(visibleRows / 2), Math.max(0, listLength - visibleRows)),
@@ -978,31 +978,36 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   const ruleIdWidth = Math.max(12, leftInner - 11);
 
   // ---- top chrome data: Filter + Status panes -----------------------------
-  const topAvail = Math.max(1, width - 2 - 1);
-  const filterPaneWidth = Math.max(30, Math.floor(topAvail * 0.48));
-  const statusPaneWidth = Math.max(24, topAvail - filterPaneWidth);
+  const topAvail = Math.max(1, width - 1);
   const activeFilterSegs: Array<{ label: string; value: string; color: string }> = [];
   if (effectiveSearch) activeFilterSegs.push({ label: "Search: ", value: `"${effectiveSearch}"`, color: C.cyan });
   if (filter !== "all") activeFilterSegs.push({ label: "Kind: ", value: filter, color: C.yellow });
   if (fileFilter) activeFilterSegs.push({ label: "File: ", value: fileFilter, color: C.cyan });
   if (ruleFilter) activeFilterSegs.push({ label: "Rule: ", value: ruleFilter, color: C.blue });
+  const sortSeg = {
+    label: "Sort: ",
+    value: view === "overview" ? "—" : sorts[view] ?? "severity",
+    color: view === "overview" ? C.faint : C.text,
+  };
   const visibleSeg = {
     label: "Visible: ",
     value: view === "overview" ? "all" : String(listLength),
     color: C.text,
   };
-  // When a filter is active show the filters (plus Visible); otherwise Sort + Visible.
-  const filterSegs: Array<{ label: string; value: string; color: string }> =
-    activeFilterSegs.length > 0
-      ? [...activeFilterSegs, visibleSeg]
-      : [
-          {
-            label: "Sort: ",
-            value: view === "overview" ? "—" : sorts[view] ?? "severity",
-            color: view === "overview" ? C.faint : C.text,
-          },
-          visibleSeg,
-        ];
+  const filterSegs = [...activeFilterSegs, sortSeg, visibleSeg];
+  // Let the Filter pane grow with its content between 44% and 56% so active
+  // filters and sort stay readable; the rest goes to the Status pane.
+  const filterText = searchOpen
+    ? `Search: ${searchDraft}▌`
+    : filterSegs.map((segment) => `${segment.label}${segment.value}`).join("  ");
+  const filterPaneWidth = Math.max(
+    30,
+    Math.min(
+      Math.floor(topAvail * 0.56),
+      Math.max(Math.floor(topAvail * 0.44), displayWidth(filterText) + 4),
+    ),
+  );
+  const statusPaneWidth = Math.max(24, topAvail - filterPaneWidth);
 
 
   // ---- list rows ------------------------------------------------------------
@@ -1020,8 +1025,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           key={`${f.rule}:${f.variable ?? ""}:${f.file ?? ""}:${f.line ?? 0}:${index}`}
           height={1}
           width="100%"
-          paddingLeft={2}
-          paddingRight={2}
+          paddingLeft={1}
+          paddingRight={1}
           backgroundColor={isSel ? fill(C.selected) : undefined}
         >
           <text wrapMode="none" truncate fg={C.text}>
@@ -1043,8 +1048,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           key={`${file.path}:${index}`}
           height={1}
           width="100%"
-          paddingLeft={2}
-          paddingRight={2}
+          paddingLeft={1}
+          paddingRight={1}
           backgroundColor={isSel ? fill(C.selected) : undefined}
         >
           <text wrapMode="none" truncate fg={C.text}>
@@ -1075,8 +1080,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           key={`${v.name}:${index}`}
           height={1}
           width="100%"
-          paddingLeft={2}
-          paddingRight={2}
+          paddingLeft={1}
+          paddingRight={1}
           backgroundColor={isSel ? fill(C.selected) : undefined}
         >
           <text wrapMode="none" truncate fg={C.text}>
@@ -1103,8 +1108,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           key={`${rule.id}:${index}`}
           height={1}
           width="100%"
-          paddingLeft={2}
-          paddingRight={2}
+          paddingLeft={1}
+          paddingRight={1}
           backgroundColor={isSel ? fill(C.selected) : undefined}
         >
           <text wrapMode="none" truncate fg={C.text}>
@@ -1254,8 +1259,6 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
 
   const fullOverlay =
     overlay && overlay.kind !== "fix" && overlay.kind !== "bulk" ? overlay : null;
-  const searchState = { query: effectiveSearch, active: searchOpen, counts: searchCounts };
-
   // Shared list + details layout for the Findings/Files/Variables/Rules views.
   const splitRow = (
     <box flexDirection="row" height={listAreaHeight} backgroundColor={fill(C.bg)}>
@@ -1270,12 +1273,12 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
         titleColor={C.dim}
         backgroundColor={fill(C.panel)}
       >
-        <box height={1} paddingLeft={2} paddingRight={2} backgroundColor={fill(C.panel)}>
+        <box height={1} paddingLeft={1} paddingRight={1} backgroundColor={fill(C.panel)}>
           <text wrapMode="none" truncate fg={C.faint}>
             {headerText}
           </text>
         </box>
-        <box height={1} paddingLeft={2} paddingRight={2} backgroundColor={fill(C.panel)}>
+        <box height={1} paddingLeft={1} paddingRight={1} backgroundColor={fill(C.panel)}>
           <text wrapMode="none" fg={C.border}>
             {"─".repeat(Math.max(1, leftInner))}
           </text>
@@ -1286,8 +1289,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
             flexDirection="column"
             alignItems="center"
             justifyContent="center"
-            paddingLeft={2}
-            paddingRight={2}
+            paddingLeft={1}
+            paddingRight={1}
           >
             <text fg={C.text}>{emptyTitle}</text>
             <text fg={C.dim}>{emptySubtitle}</text>
@@ -1316,8 +1319,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
             flexDirection="column"
             alignItems="center"
             justifyContent="center"
-            paddingLeft={2}
-            paddingRight={2}
+            paddingLeft={1}
+            paddingRight={1}
           >
             <text fg={C.text}>
               {view === "findings"
@@ -1332,7 +1335,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           </box>
         ) : (
           visibleDetail.map((segments, index) => (
-            <box key={index} height={1} paddingLeft={2} paddingRight={2}>
+            <box key={index} height={1} paddingLeft={1} paddingRight={1}>
               <text wrapMode="none" truncate fg={C.text}>
                 {segments.length === 0
                   ? " "
@@ -1346,12 +1349,12 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           ))
         )}
         {detailOverflow ? (
-          <box height={1} paddingLeft={2} paddingRight={2}>
+          <box height={1} paddingLeft={1} paddingRight={1}>
             <text fg={C.faint}>… {overflowCount} more lines</text>
           </box>
         ) : null}
         {dialogOpen ? (
-          <box height={1} justifyContent="flex-end" paddingLeft={2} paddingRight={2}>
+          <box height={1} justifyContent="flex-end" paddingLeft={1} paddingRight={1}>
             <text wrapMode="none" truncate>
               {dialogOverlay?.busy ? (
                 <span fg={C.yellow}>Applying…</span>
@@ -1373,34 +1376,38 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   return (
     <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
       {/* Top chrome: two compact bordered panes, like a status/filter bar */}
-      <box
-        flexDirection="row"
-        height={3}
-        paddingLeft={1}
-        paddingRight={1}
-        backgroundColor={fill(C.bg)}
-      >
+      <box flexDirection="row" height={3} backgroundColor={fill(C.bg)}>
         <box
           width={filterPaneWidth}
           height={3}
           border
           borderStyle={borderMode}
-          borderColor={C.border}
-          title={` Filter · ${VIEW_LABELS[view]} `}
-          titleColor={C.dim}
+          borderColor={searchOpen ? C.borderFocus : C.border}
+          title={
+            searchOpen ? ` Filter · ${VIEW_LABELS[view]} · search ` : ` Filter · ${VIEW_LABELS[view]} `
+          }
+          titleColor={searchOpen ? C.cyan : C.dim}
           backgroundColor={fill(C.panel)}
           paddingLeft={1}
           paddingRight={1}
         >
-          <text wrapMode="none" truncate fg={C.text}>
-            {filterSegs.map((segment, index) => (
-              <span key={`${segment.label}:${index}`}>
-                {index > 0 ? <span fg={C.faint}>{"  "}</span> : null}
-                <span fg={C.dim}>{segment.label}</span>
-                <span fg={segment.color}>{segment.value}</span>
-              </span>
-            ))}
-          </text>
+          {searchOpen ? (
+            <text wrapMode="none" truncate fg={C.text}>
+              <span fg={C.dim}>{"Search: "}</span>
+              <span fg={C.cyan}>{searchDraft}</span>
+              <span fg={C.cyan}>▌</span>
+            </text>
+          ) : (
+            <text wrapMode="none" truncate fg={C.text}>
+              {filterSegs.map((segment, index) => (
+                <span key={`${segment.label}:${index}`}>
+                  {index > 0 ? <span fg={C.faint}>{"  "}</span> : null}
+                  <span fg={C.dim}>{segment.label}</span>
+                  <span fg={segment.color}>{segment.value}</span>
+                </span>
+              ))}
+            </text>
+          )}
         </box>
         <box width={1} />
         <box
@@ -1415,22 +1422,47 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           paddingLeft={1}
           paddingRight={1}
         >
-          {topNotice ? (
+          {searchOpen ? (
+            searchDraft.trim().length === 0 ? (
+              <text wrapMode="none" truncate fg={C.dim}>
+                Type to search · Enter apply · Esc cancel
+              </text>
+            ) : (
+              <text wrapMode="none" truncate fg={C.text}>
+                <span fg={C.dim}>{"Matches  "}</span>
+                <span fg={searchCounts.findings > 0 ? C.cyan : C.faint}>
+                  {pluralize(searchCounts.findings, "finding")}
+                </span>
+                <span fg={C.faint}>{" · "}</span>
+                <span fg={searchCounts.files > 0 ? C.cyan : C.faint}>
+                  {pluralize(searchCounts.files, "file")}
+                </span>
+                <span fg={C.faint}>{" · "}</span>
+                <span fg={searchCounts.variables > 0 ? C.cyan : C.faint}>
+                  {pluralize(searchCounts.variables, "variable")}
+                </span>
+                <span fg={C.faint}>{" · "}</span>
+                <span fg={searchCounts.rules > 0 ? C.cyan : C.faint}>
+                  {pluralize(searchCounts.rules, "rule")}
+                </span>
+              </text>
+            )
+          ) : topNotice ? (
             <text wrapMode="none" truncate fg={toneFg(topNotice.tone)}>
               {topNotice.text}
             </text>
           ) : (
             <text wrapMode="none" truncate fg={C.text}>
               <span fg={watching ? C.green : C.faint}>{watching ? "● live" : "○ watch off"}</span>
-              <span fg={C.faint}>{"  "}</span>
+              <span fg={C.faint}>{" "}</span>
               <span fg={result.summary.errors > 0 ? C.red : C.dim}>
                 ✖ {pluralize(result.summary.errors, "error")}
               </span>
-              <span fg={C.faint}>{"  "}</span>
+              <span fg={C.faint}>{" "}</span>
               <span fg={result.summary.warnings > 0 ? C.yellow : C.dim}>
                 ▲ {pluralize(result.summary.warnings, "warning")}
               </span>
-              <span fg={C.faint}>{"  "}</span>
+              <span fg={C.faint}>{" "}</span>
               <span fg={result.summary.infos > 0 ? C.cyan : C.dim}>
                 ● {pluralize(result.summary.infos, "info")}
               </span>
@@ -1441,13 +1473,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
       <box height={1} backgroundColor={fill(C.bg)} />
 
       {fullOverlay ? (
-        <box
-          flexDirection="row"
-          height={mainHeight}
-          paddingLeft={1}
-          paddingRight={1}
-          backgroundColor={fill(C.bg)}
-        >
+        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
           {fullOverlay.kind === "help" ? (
             <HelpPanel colors={C} fill={fill} border={borderMode} height={mainHeight} configPath={configPath} />
           ) : null}
@@ -1457,7 +1483,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
               fill={fill}
               border={borderMode}
               height={mainHeight}
-              width={width - 2}
+              width={width}
               rule={ruleInfoFor(fullOverlay.ruleId)}
             />
           ) : null}
@@ -1467,7 +1493,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
               fill={fill}
               border={borderMode}
               height={mainHeight}
-              width={width - 2}
+              width={width}
               query={fullOverlay.query}
               items={paletteCommands.map(({ id, label, keys }) => ({ id, label, keys }))}
               index={fullOverlay.index}
@@ -1489,13 +1515,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           ) : null}
         </box>
       ) : overlay?.kind === "bulk" ? (
-        <box
-          flexDirection="row"
-          height={mainHeight}
-          paddingLeft={1}
-          paddingRight={1}
-          backgroundColor={fill(C.bg)}
-        >
+        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
           <BulkFixPanel
             colors={C}
             fill={fill}
@@ -1507,50 +1527,18 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           />
         </box>
       ) : view === "overview" && overview ? (
-        <box
-          flexDirection="row"
-          height={mainHeight}
-          paddingLeft={1}
-          paddingRight={1}
-          backgroundColor={fill(C.bg)}
-        >
+        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
           <OverviewPanel
             colors={C}
             fill={fill}
             border={borderMode}
             height={mainHeight}
-            width={width - 2}
+            width={width}
             model={overview}
-            search={searchState}
           />
-        </box>
-      ) : searchOpen ? (
-        <box
-          flexDirection="column"
-          height={mainHeight}
-          paddingLeft={1}
-          paddingRight={1}
-          backgroundColor={fill(C.bg)}
-        >
-          <SearchPanel
-            colors={C}
-            fill={fill}
-            border={borderMode}
-            height={5}
-            width={width - 2}
-            search={searchState}
-          />
-          <box height={1} backgroundColor={fill(C.bg)} />
-          {splitRow}
         </box>
       ) : (
-        <box
-          flexDirection="column"
-          height={mainHeight}
-          paddingLeft={1}
-          paddingRight={1}
-          backgroundColor={fill(C.bg)}
-        >
+        <box flexDirection="column" height={mainHeight} backgroundColor={fill(C.bg)}>
           {splitRow}
         </box>
       )}

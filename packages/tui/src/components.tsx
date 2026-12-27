@@ -107,8 +107,8 @@ export function HelpPanel(props: {
       title=" Keyboard shortcuts "
       titleColor={C.dim}
       backgroundColor={fill(C.panel)}
-      paddingLeft={2}
-      paddingRight={2}
+      paddingLeft={1}
+      paddingRight={1}
     >
       <box flexDirection="row">
         <box flexDirection="column" width="50%">
@@ -181,99 +181,6 @@ function bar(count: number, max: number, width = 14): string {
   return "█".repeat(filled) + "░".repeat(Math.max(0, width - filled));
 }
 
-export interface SearchCounts {
-  findings: number;
-  files: number;
-  variables: number;
-  rules: number;
-}
-
-export interface OverviewSearch {
-  query: string;
-  active: boolean;
-  counts: SearchCounts;
-}
-
-/** A standalone small Search window. Used inside Overview and as a floating window while typing. */
-export function SearchPanel(props: {
-  colors: ThemeColors;
-  fill: Fill;
-  border: BorderStyle;
-  height: number;
-  width: number;
-  search: OverviewSearch;
-  title?: string;
-}) {
-  const { colors: C, fill, border, height, width, search, title = " Search " } = props;
-  const { query, active, counts } = search;
-  const contentRows = Math.max(1, height - 2);
-  const hasQuery = query.trim().length > 0;
-  const count = (n: number, singular: string, plural = `${singular}s`) => (
-    <span fg={n > 0 ? C.cyan : C.faint}>{pluralize(n, singular, plural)}</span>
-  );
-  return (
-    <box
-      width={width}
-      height={height}
-      flexDirection="column"
-      border
-      borderStyle={border}
-      borderColor={active ? C.borderFocus : C.border}
-      title={title}
-      titleColor={active ? C.cyan : C.dim}
-      backgroundColor={fill(C.panel)}
-      paddingLeft={1}
-      paddingRight={1}
-    >
-      <box height={1}>
-        <text wrapMode="none" truncate fg={C.text}>
-          <span fg={C.cyan}>› </span>
-          {hasQuery ? query : <span fg={C.faint}>Search findings, files, rules, variables…</span>}
-          {active ? <span fg={C.cyan}>▌</span> : null}
-        </text>
-      </box>
-      {contentRows >= 2 ? (
-        <box height={1}>
-          {hasQuery ? (
-            <text wrapMode="none" truncate fg={C.faint}>
-              <span fg={C.dim}>{"Matches  "}</span>
-              {count(counts.findings, "finding")}
-              <span fg={C.faint}>{" · "}</span>
-              {count(counts.files, "file")}
-              <span fg={C.faint}>{" · "}</span>
-              {count(counts.variables, "variable")}
-              <span fg={C.faint}>{" · "}</span>
-              {count(counts.rules, "rule")}
-            </text>
-          ) : (
-            <text wrapMode="none" truncate fg={active ? C.dim : C.faint}>
-              {active ? "Type to search…" : "Press / to search across views"}
-            </text>
-          )}
-        </box>
-      ) : null}
-      {contentRows >= 3 ? (
-        <box height={1}>
-          <text wrapMode="none" truncate fg={C.faint}>
-            {active
-              ? "Enter apply · Esc cancel"
-              : hasQuery
-                ? "Esc clears · / edits · 1–5 open matching views"
-                : 'Try "port", "secret" or "missing"'}
-          </text>
-        </box>
-      ) : null}
-      {contentRows >= 4 && !active ? (
-        <box height={1}>
-          <text wrapMode="none" truncate fg={C.faint}>
-            Search filters every view
-          </text>
-        </box>
-      ) : null}
-    </box>
-  );
-}
-
 interface Budget {
   shown: number;
   more: boolean;
@@ -295,64 +202,76 @@ export function OverviewPanel(props: {
   height: number;
   width: number;
   model: OverviewModel;
-  search: OverviewSearch;
 }) {
-  const { colors: C, fill, border, height, model, search } = props;
+  const { colors: C, fill, border, height, model } = props;
   const width = Math.max(40, props.width);
   const gap = 1;
-  const avail = Math.max(15, height - 2);
-  const topHeight = Math.max(5, Math.floor(avail * 0.32));
-  const middleHeight = Math.max(5, Math.floor(avail * 0.36));
-  const bottomHeight = Math.max(5, avail - topHeight - middleHeight);
+  const avail = Math.max(17, height - 1);
+  const rowA = Math.max(10, Math.min(avail - 7, Math.floor(avail * 0.56)));
+  const rowB = Math.max(6, avail - rowA);
 
-  const leftWidth = Math.floor((width - gap) * 0.56);
-  const rightWidth = Math.max(20, width - gap - leftWidth);
-  const leftTextWidth = Math.max(14, leftWidth - 4);
-  const rightTextWidth = Math.max(14, rightWidth - 4);
+  const leftA = Math.floor((width - gap) * 0.58);
+  const rightA = Math.max(20, width - gap - leftA);
+  const leftAText = Math.max(14, leftA - 4);
+  const rightAText = Math.max(14, rightA - 4);
+  const colB = Math.floor((width - gap) / 2);
+  const rightB = Math.max(20, width - gap - colB);
+  const leftBText = Math.max(14, colB - 4);
+  const rightBText = Math.max(14, rightB - 4);
 
   const sevColor = (value: Severity) =>
     value === "error" ? C.red : value === "warning" ? C.yellow : C.cyan;
   const sevIcon = (value: Severity) =>
     value === "error" ? "✖" : value === "warning" ? "▲" : "●";
 
-  // ---- Findings window (top-left) ------------------------------------------
-  const findingRuleWidth = Math.max(9, Math.min(17, Math.floor(leftTextWidth * 0.34)));
-  const findingVarWidth = Math.max(7, Math.min(12, Math.floor(leftTextWidth * 0.24)));
-  const findingsRows = Math.max(1, topHeight - 2 - 1); // summary line + rows
-  const findingsBudget = fitRows(model.findings.length, findingsRows);
+  // ---- 1: Findings (left, full height of the top row) ----------------------
+  const findingRuleWidth = Math.max(9, Math.min(17, Math.floor(leftAText * 0.34)));
+  const findingVarWidth = Math.max(7, Math.min(12, Math.floor(leftAText * 0.24)));
+  const findingsBudget = fitRows(model.findings.length, Math.max(1, rowA - 2));
 
-  // ---- Files window (top-right) --------------------------------------------
-  const fileBarWidth = Math.max(4, Math.min(10, rightTextWidth - 20));
-  const filePathWidth = Math.max(8, rightTextWidth - fileBarWidth - 4);
+  // ---- 2: Files (right column, top) ----------------------------------------
+  // Source coverage stays compact (two columns, one line per pair) and gives
+  // the rest of the right column to Files. Variables/Rules own the bottom row.
+  const minFilesHeight = 4;
+  const maxCoverageHeight = Math.max(5, rowA - 1 - minFilesHeight);
+  const compactRowsNeeded = Math.max(1, Math.ceil(model.coverage.length / 2));
+  const coverageCapacity = Math.max(1, maxCoverageHeight - 2);
+  const coverageRows = Math.min(compactRowsNeeded, coverageCapacity);
+  const showCoverageTotals = coverageCapacity > coverageRows;
+  const coverageHeight = coverageRows + 2 + (showCoverageTotals ? 1 : 0);
+  const coverageCellWidth = Math.max(10, Math.floor((rightAText - 1) / 2));
+  const coverageCountWidth = Math.max(
+    3,
+    ...model.coverage.map((item) => `${item.present}/${item.total}`.length),
+  );
+  const coverageLabelWidth = Math.max(4, coverageCellWidth - coverageCountWidth - 1);
+  const filesHeight = Math.max(minFilesHeight, rowA - 1 - coverageHeight);
+  const fileRowCount = Math.max(1, filesHeight - 2);
+  const fileBarWidth = Math.max(4, Math.min(10, rightAText - 20));
+  const filePathWidth = Math.max(8, rightAText - fileBarWidth - 4);
   const maxFileCount = Math.max(1, ...model.files.map((file) => file.count));
-  const filesBudget = fitRows(model.files.length, Math.max(1, topHeight - 2));
+  const filesBudget = fitRows(model.files.length, fileRowCount);
 
-  // ---- Variables window (middle-left) --------------------------------------
-  const varNameWidth = Math.max(8, Math.min(16, leftTextWidth - 24));
-  const varHeaders = ["EX", "LC", "CI", "CM", "CD", "DF"];
-  const varHeaderCells = varHeaders.map((label) => label.padEnd(3)).join("");
-  const variablesBudget = fitRows(model.variables.length, Math.max(1, middleHeight - 2 - 1));
+  // ---- 3: Variables (bottom row, left) -------------------------------------
+  const varNameWidth = Math.max(8, Math.min(16, leftBText - 24));
+  const varHeaderCells = ["EX", "LC", "CI", "CM", "CD", "DF"]
+    .map((label) => label.padEnd(3))
+    .join("");
+  const variablesBudget = fitRows(model.variables.length, Math.max(1, rowB - 2 - 1));
 
-  // ---- Rules window (middle-right) -----------------------------------------
-  const rulesBarWidth = Math.max(3, Math.min(6, rightTextWidth - 22));
-  const ruleIdWidth = Math.max(8, rightTextWidth - 2 - rulesBarWidth - 4);
+  // ---- 4: Rules (bottom row, right) ----------------------------------------
+  const rulesBarWidth = Math.max(3, Math.min(6, rightBText - 22));
+  const ruleIdWidth = Math.max(8, rightBText - rulesBarWidth - 6);
   const maxRuleCount = Math.max(1, ...model.rules.map((rule) => rule.count));
-  const rulesBudget = fitRows(model.rules.length, Math.max(1, middleHeight - 2));
-
-  // ---- Source coverage window (bottom-right) -------------------------------
-  const coverageRows = Math.max(1, bottomHeight - 2);
-  const coverageBarWidth = Math.max(4, Math.min(10, rightTextWidth - 22));
-  const maxCoverage = Math.max(1, ...model.coverage.map((item) => item.total));
-  const compactCoverage = coverageRows < Math.min(model.coverage.length, 6);
-  const compactCoverageRows = Math.ceil(model.coverage.length / 2);
+  const rulesBudget = fitRows(model.rules.length, Math.max(1, rowB - 2));
 
   return (
     <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
-      {/* Row 1: Findings | Files */}
-      <box flexDirection="row" width={width} height={topHeight}>
+      {/* Top area: Findings | (Files over Source coverage) */}
+      <box flexDirection="row" width={width} height={rowA}>
         <box
-          width={leftWidth}
-          height={topHeight}
+          width={leftA}
+          height={rowA}
           flexDirection="column"
           border
           borderStyle={border}
@@ -363,21 +282,6 @@ export function OverviewPanel(props: {
           paddingLeft={1}
           paddingRight={1}
         >
-          <box height={1}>
-            <text wrapMode="none" truncate fg={C.text}>
-              <span fg={model.bySeverity.error > 0 ? C.red : C.dim}>
-                ✖ {pluralize(model.bySeverity.error, "error")}
-              </span>
-              <span fg={C.faint}>{"  "}</span>
-              <span fg={model.bySeverity.warning > 0 ? C.yellow : C.dim}>
-                ▲ {pluralize(model.bySeverity.warning, "warning")}
-              </span>
-              <span fg={C.faint}>{"  "}</span>
-              <span fg={model.bySeverity.info > 0 ? C.cyan : C.dim}>
-                ● {pluralize(model.bySeverity.info, "info")}
-              </span>
-            </text>
-          </box>
           {model.findings.length === 0 ? (
             <box height={1}>
               <text wrapMode="none" truncate fg={C.green}>
@@ -409,59 +313,116 @@ export function OverviewPanel(props: {
           ) : null}
         </box>
 
-        <box width={gap} height={topHeight} backgroundColor={fill(C.bg)} />
+        <box width={gap} height={rowA} backgroundColor={fill(C.bg)} />
 
-        <box
-          width={rightWidth}
-          height={topHeight}
-          flexDirection="column"
-          border
-          borderStyle={border}
-          borderColor={C.border}
-          title={` 2: [Files] · ${model.files.length} `}
-          titleColor={C.dim}
-          backgroundColor={fill(C.panel)}
-          paddingLeft={1}
-          paddingRight={1}
-        >
-          {model.files.length === 0 ? (
-            <box height={1}>
-              <text fg={C.faint}>none</text>
-            </box>
-          ) : (
-            model.files.slice(0, filesBudget.shown).map((file, index) => (
-              <box key={`${file.label}:${index}`} height={1}>
-                <text wrapMode="none" truncate fg={C.text}>
-                  <span fg={file.count > 0 ? C.text : C.dim}>
-                    {padEnd(truncate(file.label, filePathWidth - 1), filePathWidth)}{" "}
-                  </span>
-                  <span fg={file.count > 0 ? C.green : C.faint}>
-                    {bar(file.count, maxFileCount, fileBarWidth)}{" "}
-                  </span>
-                  <span fg={file.count > 0 ? C.dim : C.faint}>
-                    {String(file.count).padStart(2)}
-                  </span>
+        <box width={rightA} height={rowA} flexDirection="column">
+          <box
+            width={rightA}
+            height={filesHeight}
+            flexDirection="column"
+            border
+            borderStyle={border}
+            borderColor={C.border}
+            title={` 2: [Files] · ${model.files.length} `}
+            titleColor={C.dim}
+            backgroundColor={fill(C.panel)}
+            paddingLeft={1}
+            paddingRight={1}
+          >
+            {model.files.length === 0 ? (
+              <box height={1}>
+                <text fg={C.faint}>none</text>
+              </box>
+            ) : (
+              model.files.slice(0, filesBudget.shown).map((file, index) => (
+                <box key={`${file.label}:${index}`} height={1}>
+                  <text wrapMode="none" truncate fg={C.text}>
+                    <span fg={file.count > 0 ? C.text : C.dim}>
+                      {padEnd(truncate(file.label, filePathWidth - 1), filePathWidth)}{" "}
+                    </span>
+                    <span fg={file.count > 0 ? C.green : C.faint}>
+                      {bar(file.count, maxFileCount, fileBarWidth)}{" "}
+                    </span>
+                    <span fg={file.count > 0 ? C.dim : C.faint}>
+                      {String(file.count).padStart(2)}
+                    </span>
+                  </text>
+                </box>
+              ))
+            )}
+            {filesBudget.more ? (
+              <box height={1}>
+                <text wrapMode="none" truncate fg={C.faint}>
+                  … {model.files.length - filesBudget.shown} more · press 3
                 </text>
               </box>
-            ))
-          )}
-          {filesBudget.more ? (
-            <box height={1}>
-              <text wrapMode="none" truncate fg={C.faint}>
-                … {model.files.length - filesBudget.shown} more · press 3
-              </text>
-            </box>
-          ) : null}
+            ) : null}
+          </box>
+
+          <box height={1} backgroundColor={fill(C.bg)} />
+
+          <box
+            width={rightA}
+            height={coverageHeight}
+            flexDirection="column"
+            border
+            borderStyle={border}
+            borderColor={C.border}
+            title=" 5: [Source coverage] "
+            titleColor={C.dim}
+            backgroundColor={fill(C.panel)}
+            paddingLeft={1}
+            paddingRight={1}
+          >
+            {Array.from({ length: coverageRows }).map((_, row) => (
+              <box key={`cov:${row}`} height={1}>
+                <text wrapMode="none" truncate fg={C.text}>
+                  {[0, 1].map((col) => {
+                    const item = model.coverage[row * 2 + col];
+                    if (!item) {
+                      return (
+                        <span key={col}>
+                          <span fg={C.faint}>{" ".repeat(coverageCellWidth)}</span>
+                          {col === 0 ? <span fg={C.faint}>{" "}</span> : null}
+                        </span>
+                      );
+                    }
+                    return (
+                      <span key={col}>
+                        <span fg={C.dim}>
+                          {padEnd(truncate(item.source, coverageLabelWidth), coverageLabelWidth)}
+                        </span>
+                        <span fg={C.faint}>{" "}</span>
+                        <span fg={item.present > 0 ? C.cyan : C.faint}>
+                          {`${item.present}/${item.total}`.padStart(coverageCountWidth)}
+                        </span>
+                        {col === 0 ? <span fg={C.faint}>{" "}</span> : null}
+                      </span>
+                    );
+                  })}
+                </text>
+              </box>
+            ))}
+            {showCoverageTotals ? (
+              <box height={1}>
+                <text wrapMode="none" truncate fg={C.faint}>
+                  {pluralize(model.totals.variables, "variable")} ·{" "}
+                  {pluralize(model.totals.reads, "read")} ·{" "}
+                  {pluralize(model.totals.fixes, "fix", "fixes")}
+                </text>
+              </box>
+            ) : null}
+          </box>
         </box>
       </box>
 
       <box height={gap} backgroundColor={fill(C.bg)} />
 
-      {/* Row 2: Variables | Rules */}
-      <box flexDirection="row" width={width} height={middleHeight}>
+      {/* Bottom area: Variables | Rules */}
+      <box flexDirection="row" width={width} height={rowB}>
         <box
-          width={leftWidth}
-          height={middleHeight}
+          width={colB}
+          height={rowB}
           flexDirection="column"
           border
           borderStyle={border}
@@ -494,7 +455,7 @@ export function OverviewPanel(props: {
                 p.code,
                 Boolean(p.dockerfile),
               ];
-              const typeMax = Math.max(4, leftTextWidth - (varNameWidth + 20));
+              const typeMax = Math.max(4, leftBText - (varNameWidth + 20));
               return (
                 <box key={`${variable.name}:${index}`} height={1}>
                   <text wrapMode="none" truncate fg={C.text}>
@@ -522,11 +483,11 @@ export function OverviewPanel(props: {
           ) : null}
         </box>
 
-        <box width={gap} height={middleHeight} backgroundColor={fill(C.bg)} />
+        <box width={gap} height={rowB} backgroundColor={fill(C.bg)} />
 
         <box
-          width={rightWidth}
-          height={middleHeight}
+          width={rightB}
+          height={rowB}
           flexDirection="column"
           border
           borderStyle={border}
@@ -570,80 +531,6 @@ export function OverviewPanel(props: {
           ) : null}
         </box>
       </box>
-
-      <box height={gap} backgroundColor={fill(C.bg)} />
-
-      {/* Row 3: Search | Source coverage */}
-      <box flexDirection="row" width={width} height={bottomHeight}>
-        <SearchPanel
-          colors={C}
-          fill={fill}
-          border={border}
-          height={bottomHeight}
-          width={leftWidth}
-          search={search}
-          title=" 5: [Search] "
-        />
-
-        <box width={gap} height={bottomHeight} backgroundColor={fill(C.bg)} />
-
-        <box
-          width={rightWidth}
-          height={bottomHeight}
-          flexDirection="column"
-          border
-          borderStyle={border}
-          borderColor={C.border}
-          title=" 6: [Source coverage] "
-          titleColor={C.dim}
-          backgroundColor={fill(C.panel)}
-          paddingLeft={1}
-          paddingRight={1}
-        >
-          {compactCoverage ? (
-            Array.from({ length: Math.min(compactCoverageRows, coverageRows) }).map((_, row) => {
-              const cellWidth = Math.max(10, Math.floor((rightTextWidth - 2) / 2));
-              return (
-                <box key={`cov:${row}`} height={1}>
-                  <text wrapMode="none" truncate fg={C.text}>
-                    {[0, 1].map((col) => {
-                      const item = model.coverage[row * 2 + col];
-                      if (!item) return <span key={col}>{" ".repeat(cellWidth + 2)}</span>;
-                      return (
-                        <span key={col}>
-                          <span fg={C.dim}>
-                            {padEnd(truncate(item.source, cellWidth - 4), cellWidth - 3)}
-                          </span>
-                          <span fg={item.present > 0 ? C.cyan : C.faint}>
-                            {item.present}/{item.total}
-                          </span>
-                          {col === 0 ? <span fg={C.faint}>{"  "}</span> : null}
-                        </span>
-                      );
-                    })}
-                  </text>
-                </box>
-              );
-            })
-          ) : (
-            <>
-              {model.coverage.slice(0, coverageRows).map((item) => (
-                <box key={item.source} height={1}>
-                  <text wrapMode="none" truncate fg={C.text}>
-                    <span fg={C.dim}>{padEnd(item.source, 11)}</span>
-                    <span fg={item.present > 0 ? C.cyan : C.faint}>
-                      {bar(item.present, maxCoverage, coverageBarWidth)}{" "}
-                    </span>
-                    <span fg={C.dim}>
-                      {item.present}/{item.total}
-                    </span>
-                  </text>
-                </box>
-              ))}
-            </>
-          )}
-        </box>
-      </box>
     </box>
   );
 }
@@ -683,8 +570,8 @@ export function PalettePanel(props: {
       title=" Command palette "
       titleColor={C.dim}
       backgroundColor={fill(C.panel)}
-      paddingLeft={2}
-      paddingRight={2}
+      paddingLeft={1}
+      paddingRight={1}
     >
       <box height={1} />
       <box height={1} paddingLeft={1}>
@@ -696,7 +583,7 @@ export function PalettePanel(props: {
       </box>
       <box height={1}>
         <text wrapMode="none" fg={C.border}>
-          {"─".repeat(Math.max(1, width - 8))}
+          {"─".repeat(Math.max(1, width - 6))}
         </text>
       </box>
       {visible.length === 0 ? (
@@ -781,8 +668,8 @@ export function SettingsPanel(props: {
       title=" Settings · Theme picker "
       titleColor={C.dim}
       backgroundColor={fill(C.panel)}
-      paddingLeft={2}
-      paddingRight={2}
+      paddingLeft={1}
+      paddingRight={1}
     >
       <box height={1} />
       {rows.map((item, i) => {
@@ -828,7 +715,7 @@ export function RuleHelpPanel(props: {
   rule: RuleInfo;
 }) {
   const { colors: C, fill, border, height, rule } = props;
-  const inner = Math.max(20, props.width - 8);
+  const inner = Math.max(20, props.width - 6);
   const lines: Array<Array<{ text: string; color?: string }>> = [];
   lines.push([{ text: rule.title, color: C.cyan }]);
   lines.push([
@@ -861,8 +748,8 @@ export function RuleHelpPanel(props: {
       title=" Rule help "
       titleColor={C.dim}
       backgroundColor={fill(C.panel)}
-      paddingLeft={2}
-      paddingRight={2}
+      paddingLeft={1}
+      paddingRight={1}
     >
       <box height={1} />
       {lines.slice(0, Math.max(1, height - 5)).map((segments, li) => (
@@ -907,8 +794,8 @@ export function BulkFixPanel(props: {
       title=" Apply fixes "
       titleColor={C.dim}
       backgroundColor={fill(C.panel)}
-      paddingLeft={2}
-      paddingRight={2}
+      paddingLeft={1}
+      paddingRight={1}
     >
       <box height={1} />
       <text fg={C.text}>

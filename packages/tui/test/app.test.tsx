@@ -281,12 +281,15 @@ async function goToFindings(setup: Setup): Promise<string> {
 }
 
 describe("EnvPilot TUI shell", () => {
-  test("lands on the Overview dashboard with separate windows, tabs and footer", async () => {
+  test("lands on the Overview dashboard with separate windows and full-bleed panes", async () => {
     const { setup } = await renderApp();
     const frame = await waitForText(setup, "Source coverage");
     expect(frame).toContain("◆ EnvPilot");
     expect(frame).toContain("v0.1.0");
     // New chrome: two bordered panes for Filter and Status replace the old bars.
+    // Full-bleed panes: no outer left/right margin around the grid.
+    expect(frame.split("\n")[0]!.startsWith("╭─ Filter · Overview ─")).toBe(true);
+    expect(frame.split("\n")[4]!.startsWith("╭─ 1: [Findings] · 2 ─")).toBe(true);
     expect(frame).toContain("╭─ Filter · Overview ─");
     expect(frame).toContain("╭─ Status · ");
     expect(frame).toContain("Sort: —");
@@ -300,9 +303,12 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain("╭─ 2: [Files] · 2 ─");
     expect(frame).toContain("╭─ 3: [Variables] · 3 ─");
     expect(frame).toContain("╭─ 4: [Rules] · 4 ─");
-    expect(frame).toContain("╭─ 5: [Search] ─");
-    expect(frame).toContain("╭─ 6: [Source coverage] ─");
-    expect((frame.match(/╭/g) ?? []).length).toBeGreaterThanOrEqual(6);
+    expect(frame).toContain("╭─ 5: [Source coverage] ─");
+    // Five data windows plus the two top panes (Filter, Status).
+    expect((frame.match(/╭/g) ?? []).length).toBeGreaterThanOrEqual(7);
+    // No duplicated Search window: search lives in the Filter/Status panes.
+    expect(frame).not.toContain("[Search]");
+    expect(frame).not.toContain("Search findings, files, rules, variables…");
     expect(frame).toContain("invalid-format");
     expect(frame).toContain("missing-local");
     expect(frame).toContain("weak-default");
@@ -310,8 +316,6 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain(".env.local");
     expect(frame).toContain("UNUSED_KEY");
     expect(frame).toContain("EX LC CI CM CD DF");
-    expect(frame).toContain("› Search findings, files, rules, variables…");
-    expect(frame).toContain("Press / to search across views");
     expect(frame).toContain("↑↓ move");
     expect(frame).toContain(": commands");
     expect(frame).toContain("? help");
@@ -319,7 +323,7 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).not.toMatch(/[А-Яа-яЁё]/);
   });
 
-  test("80x24 stays a full grid with compact coverage and search window", async () => {
+  test("80x24 stays a full grid with compact coverage and Filter/Status panes", async () => {
     const { setup } = await renderApp({ width: 80, height: 24 });
     const frame = await waitForText(setup, "Source coverage");
     expect(frame).not.toContain("Terminal too small");
@@ -327,8 +331,7 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain("╭─ 2: [Files] · 2 ─");
     expect(frame).toContain("╭─ 3: [Variables] · 3 ─");
     expect(frame).toContain("╭─ 4: [Rules] · 4 ─");
-    expect(frame).toContain("╭─ 5: [Search] ─");
-    expect(frame).toContain("╭─ 6: [Source coverage] ─");
+    expect(frame).toContain("╭─ 5: [Source coverage] ─");
     // Compact two-column coverage keeps every source visible even on 24 rows.
     expect(frame).toContain("dockerfile");
     expect(frame).toContain("example");
@@ -589,54 +592,71 @@ describe("views: files, rules and variable filtering", () => {
     expect(setup.captureCharFrame()).not.toContain("Rule help");
   });
 
-  test("slash opens a Search window on Findings; Enter applies and Escape clears filters", async () => {
+  test("slash searches from the Filter pane on Findings; Enter applies and Escape clears", async () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
     await goToFindings(setup);
 
     setup.mockInput.pressKey("/");
-    const searchWindow = await waitForText(setup, "╭─ Search ─");
-    expect(searchWindow).toContain("[Findings] · 2");
+    const active = await waitForText(setup, "Type to search · Enter apply · Esc cancel");
+    expect(active).toContain("Filter · Findings · search");
+    expect(active).toContain("Search: ▌");
+    expect(active).toContain("[Findings] · 2");
+    expect(active).not.toContain("╭─ Search ─");
+
     await setup.mockInput.typeText("port");
-    const filtered = await waitForText(setup, "› port▌");
+    const filtered = await waitForText(setup, "Search: port▌");
     expect(filtered).toContain("[Findings] · 1");
     expect(filtered).toContain("invalid-format");
     expect(filtered).toContain("Matches");
     expect(filtered).toContain("1 finding");
+    expect(filtered).toContain("1 file");
     expect(filtered).toContain("1 variable");
-    expect(filtered).toContain("Enter apply · Esc cancel");
+    expect(filtered).toContain("1 rule");
+    expect(filtered).not.toContain("╭─ Search ─");
 
     setup.mockInput.pressEnter();
     const applied = await waitForText(setup, 'Search: "port"');
     expect(applied).toContain("[Findings] · 1");
     expect(applied).toContain("invalid-format");
-    expect(applied).not.toContain("╭─ Search ─");
+    expect(applied).not.toContain("Search: port▌");
 
     setup.mockInput.pressEscape();
     const cleared = await waitForText(setup, "Filters cleared");
     expect(cleared).toContain("[Findings] · 2");
   });
 
-  test("search works as a window on Overview and shows matches across views", async () => {
+  test("search runs in the Filter/Status panes on Overview and filters every window", async () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey("/");
-    const active = await waitForText(setup, "Type to search…");
-    expect(active).toContain("╭─ 5: [Search] ─");
-    expect(active).toContain("Enter apply · Esc cancel");
+    const active = await waitForText(setup, "Type to search · Enter apply · Esc cancel");
+    expect(active).toContain("Filter · Overview · search");
+    expect(active).toContain("Search: ▌");
+
     await setup.mockInput.typeText("port");
-    const filtered = await waitForText(setup, "› port▌");
+    const filtered = await waitForText(setup, "Search: port▌");
     expect(filtered).toContain("Matches");
     expect(filtered).toContain("1 finding");
+    expect(filtered).toContain("1 file");
     expect(filtered).toContain("1 variable");
-    expect(filtered).toContain("Enter apply · Esc cancel");
-    // Other windows stay on screen while searching from Overview.
-    expect(filtered).toContain("╭─ 1: [Findings] · 2 ─");
-    expect(filtered).toContain("╭─ 3: [Variables] · 3 ─");
+    expect(filtered).toContain("1 rule");
+    // All windows stay on screen and reflect the live query.
+    expect(filtered).toContain("1: [Findings] · 1");
+    expect(filtered).toContain("2: [Files] · 1");
+    expect(filtered).toContain("3: [Variables] · 1");
+    expect(filtered).toContain("4: [Rules] · 1");
+    expect(filtered).toContain("5: [Source coverage]");
+    expect(filtered).not.toContain("[Search]");
+
     setup.mockInput.pressEnter();
     const applied = await waitForText(setup, 'Search: "port"');
-    expect(applied).toContain("› port");
-    expect(applied).toContain("Esc clears");
+    expect(applied).toContain("1: [Findings] · 1");
+    expect(applied).not.toContain("Type to search");
+
+    setup.mockInput.pressEscape();
+    const cleared = await waitForText(setup, "Filters cleared");
+    expect(cleared).toContain("1: [Findings] · 2");
   });
 
   test("f cycles severity filter and o cycles sort order", async () => {
