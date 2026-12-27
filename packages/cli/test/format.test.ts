@@ -66,6 +66,11 @@ describe("formatters", () => {
     expect(out).toContain("[fix]");
     expect(out).not.toContain("\u001b[");
     expect(out.indexOf(".env.example")).toBeGreaterThan(-1);
+    expect(out).toContain("Found:");
+    expect(out).toContain("1 error");
+    expect(out).toContain("1 warning");
+    expect(out).toContain("1 fix available");
+    expect(out).not.toMatch(/[А-Яа-яЁё]/);
   });
 
   test("pretty output colors when enabled", () => {
