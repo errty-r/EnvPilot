@@ -2,7 +2,7 @@
 //! on-disk cache for per-file environment reads keyed by mtime and size.
 
 use crate::ci;
-use crate::code::{CodeRead, CodeScan, may_read_env, scan_file};
+use crate::code::{CodeRead, CodeScan, may_read_env, scan_any};
 use crate::compose;
 use crate::dotenv::{self, DotenvFile};
 use crate::model::ReadRef;
@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 
 const SKIP_DIRS: &[&str] = &[
     "node_modules",
@@ -33,7 +33,9 @@ const SKIP_DIRS: &[&str] = &[
     "__pycache__",
 ];
 
-const CODE_EXTENSIONS: &[&str] = &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
+const CODE_EXTENSIONS: &[&str] = &[
+    "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "py", "go", "rs", "cs",
+];
 
 #[derive(Debug, Clone, Default)]
 pub struct GitInfo {
@@ -265,9 +267,50 @@ pub struct CiAll {
     pub errors: Vec<SourceError>,
     pub has_github: bool,
     pub has_gitlab: bool,
+    /// GitLab CI files pulled in through `include: local`.
+    pub included_files: Vec<String>,
 }
 
-pub fn scan_ci_sources(sources: &ConfigSources) -> CiAll {
+fn gitlab_local_includes(src: &YamlSource) -> Vec<String> {
+    fn collect(node: &crate::yaml::YNode, out: &mut Vec<String>) {
+        if let Some(path) = node.scalar() {
+            out.push(path.to_string());
+            return;
+        }
+        if let Some(items) = node.as_seq() {
+            for item in items {
+                collect(item, out);
+            }
+            return;
+        }
+        if let Some(local) = node.get("local").and_then(|value| value.scalar()) {
+            out.push(local.to_string());
+        }
+    }
+    let Ok(Some(root)) = crate::yaml::parse(&src.content) else {
+        return Vec::new();
+    };
+    let Some(include) = root.get("include") else {
+        return Vec::new();
+    };
+    let mut paths = Vec::new();
+    collect(include, &mut paths);
+    paths
+        .into_iter()
+        .filter(|path| {
+            !path.starts_with("http://")
+                && !path.starts_with("https://")
+                && !path.starts_with("git@")
+                && !path.contains("://")
+                && !path.starts_with("template:")
+                && !path.starts_with("project:")
+                && !path.starts_with("component:")
+        })
+        .collect()
+}
+
+/// Scans CI sources. GitLab `include: local` files are followed recursively.
+pub fn scan_ci_sources(root: &Path, sources: &ConfigSources) -> CiAll {
     let mut all = CiAll {
         has_github: !sources.github.is_empty(),
         has_gitlab: !sources.gitlab.is_empty(),
@@ -279,11 +322,43 @@ pub fn scan_ci_sources(sources: &ConfigSources) -> CiAll {
         all.usages.extend(scan.usages);
         all.errors.extend(scan.errors);
     }
-    for src in &sources.gitlab {
+
+    let mut queue: Vec<YamlSource> = sources.gitlab.clone();
+    let mut visited: BTreeSet<String> = queue.iter().map(|src| src.rel.clone()).collect();
+    let mut index = 0usize;
+    while index < queue.len() {
+        let src = queue[index].clone();
+        index += 1;
         let scan = ci::scan_gitlab(&src.rel, &src.content);
         all.decls.extend(scan.decls);
         all.usages.extend(scan.usages);
         all.errors.extend(scan.errors);
+
+        for include in gitlab_local_includes(&src) {
+            let rel = include
+                .trim()
+                .trim_start_matches("./")
+                .trim_start_matches('/');
+            if rel.is_empty() || !visited.insert(rel.to_string()) {
+                continue;
+            }
+            // Only plain relative paths inside the project root are followed.
+            let rel_path = Path::new(rel);
+            if rel_path
+                .components()
+                .any(|component| !matches!(component, std::path::Component::Normal(_)))
+            {
+                continue;
+            }
+            if let Some(content) = read_text(&root.join(rel_path)) {
+                all.has_gitlab = true;
+                all.included_files.push(rel.to_string());
+                queue.push(YamlSource {
+                    rel: rel.to_string(),
+                    content,
+                });
+            }
+        }
     }
     all
 }
@@ -294,6 +369,8 @@ struct CacheEntry {
     size: u64,
     reads: Vec<CodeRead>,
     dynamic: Vec<ReadRef>,
+    #[serde(default)]
+    hints: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -426,12 +503,12 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
                 }
             }
             let content = read_text(path)?;
-            let (reads, dynamic) = if may_read_env(&content) {
+            let (reads, dynamic, hints) = if may_read_env(&content) {
                 let source_type = SourceType::from_path(path).unwrap_or_else(|_| SourceType::tsx());
-                let scan = scan_file(rel, &content, source_type);
-                (scan.reads, scan.dynamic)
+                let scan = scan_any(rel, &content, source_type);
+                (scan.reads, scan.dynamic, scan.hints)
             } else {
-                (Vec::new(), Vec::new())
+                (Vec::new(), Vec::new(), BTreeMap::new())
             };
             Some((
                 rel.clone(),
@@ -440,6 +517,7 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
                     size,
                     reads,
                     dynamic,
+                    hints,
                 },
             ))
         })
@@ -451,6 +529,11 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
         let (rel, entry) = item;
         all.reads.extend(entry.reads.iter().cloned());
         all.dynamic.extend(entry.dynamic.iter().cloned());
+        for (name, hint) in &entry.hints {
+            all.hints
+                .entry(name.clone())
+                .or_insert_with(|| hint.clone());
+        }
         new_cache.insert(rel, entry);
     }
     let changed = new_cache.len() != cache_ref.len()

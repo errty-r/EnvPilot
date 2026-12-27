@@ -5,6 +5,7 @@ pub mod config;
 pub mod dockerfile;
 pub mod dotenv;
 pub mod fix;
+pub mod languages;
 pub mod model;
 pub mod rules;
 pub mod scanner;
@@ -126,6 +127,8 @@ struct Ctx {
     interp_vars: BTreeSet<String>,
     /// Interpolations without a default, which therefore must be declared.
     interp_required: BTreeSet<String>,
+    /// Variables with at least one non-optional code read.
+    required_read_vars: BTreeSet<String>,
     /// Build step: was the configuration readable at all?
     local_paths: Vec<String>,
 }
@@ -292,6 +295,70 @@ impl Ctx {
             );
         }
 
+        // --- Secrets exposed through public/client prefixes ----------------------
+        const PUBLIC_PREFIXES: &[&str] = &[
+            "VITE_",
+            "NEXT_PUBLIC_",
+            "REACT_APP_",
+            "EXPO_PUBLIC_",
+            "NUXT_PUBLIC_",
+            "VUE_APP_",
+            "PUBLIC_",
+        ];
+        let mut public_secrets: Vec<(String, String, String, u32, u32, String)> = Vec::new();
+        for (name, acc) in &self.vars {
+            let Some(prefix) = PUBLIC_PREFIXES.iter().find(|p| name.starts_with(**p)) else {
+                continue;
+            };
+            let secret_name = is_secret_name(name);
+            let secret_occ = acc
+                .items
+                .iter()
+                .find(|(_, raw)| raw.as_deref().is_some_and(looks_like_secret));
+            if !secret_name && secret_occ.is_none() {
+                continue;
+            }
+            let location = secret_occ
+                .map(|(occ, _)| (occ.file.clone(), occ.line, occ.column, occ.source.clone()))
+                .or_else(|| {
+                    acc.items.first().map(|(occ, _)| {
+                        (occ.file.clone(), occ.line, occ.column, occ.source.clone())
+                    })
+                })
+                .or_else(|| {
+                    acc.report
+                        .reads
+                        .first()
+                        .map(|r| (r.file.clone(), r.line, r.column, "code".to_string()))
+                })
+                .unwrap_or_else(|| ("envpilot.toml".to_string(), 1, 1, "config".to_string()));
+            public_secrets.push((
+                name.clone(),
+                prefix.to_string(),
+                location.0,
+                location.1,
+                location.2,
+                location.3,
+            ));
+        }
+        for (name, prefix, file, line, column, source) in public_secrets {
+            self.push(
+                "public-secret",
+                Severity::Error,
+                Some(&name),
+                Some(&file),
+                Some(line),
+                Some(column),
+                Some(&source),
+                format!(
+                    "`{name}` is exposed to clients because of the `{prefix}` prefix and looks like a secret"
+                ),
+                Some(
+                    "Remove the secret from the public variable, move it to a server-only name, and rotate it",
+                ),
+            );
+        }
+
         // --- Compose interpolation without default and without a local value -----
         let interps = self.interp.clone();
         for i in &interps {
@@ -338,7 +405,8 @@ impl Ctx {
         // --- Missing from .env.example (read in code or referenced by Compose) ----
         let mut used_outside_example: BTreeSet<String> = BTreeSet::new();
         for (name, acc) in &self.vars {
-            if acc.report.presence.code {
+            // Optional reads (with a fallback value) do not require a declaration.
+            if acc.report.presence.code && self.required_read_vars.contains(name) {
                 used_outside_example.insert(name.clone());
             }
         }
@@ -386,7 +454,9 @@ impl Ctx {
             let read_names: Vec<String> = self
                 .vars
                 .iter()
-                .filter(|(_, a)| a.report.presence.code)
+                .filter(|(name, a)| {
+                    a.report.presence.code && self.required_read_vars.contains(*name)
+                })
                 .map(|(n, _)| n.clone())
                 .collect();
             for name in read_names {
@@ -418,7 +488,7 @@ impl Ctx {
                 .vars
                 .iter()
                 .filter(|(name, a)| {
-                    let used = a.report.presence.code
+                    let used = self.required_read_vars.contains(*name)
                         || a.report.presence.compose
                         || self.interp_vars.contains(*name)
                         || self.ci.usages.contains(*name)
@@ -693,13 +763,14 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
 
     let sources = scanner::discover_config_sources(&root);
     let compose = scanner::scan_compose_sources(&sources.compose);
-    let ci = scanner::scan_ci_sources(&sources);
+    let ci = scanner::scan_ci_sources(&root, &sources);
     let code = scanner::scan_code(&root, &config.exclude);
     let git = GitInfo::discover(&root);
 
     let mut vars: BTreeMap<String, Acc> = BTreeMap::new();
 
     // Code reads.
+    let mut required_read_vars: BTreeSet<String> = BTreeSet::new();
     for read in &code.reads {
         if is_builtin_read(&read.source, &read.name) {
             continue;
@@ -712,6 +783,9 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
             source: read.source.clone(),
         });
         acc.report.presence.code = true;
+        if !read.optional {
+            required_read_vars.insert(read.name.clone());
+        }
     }
 
     // Dotenv files.
@@ -895,6 +969,21 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
             }
         }
         if acc.report.value_type.is_none() {
+            if let Some(hint) = code.hints.get(&acc.report.name) {
+                let upper = acc.report.name.to_ascii_uppercase();
+                let vt = match hint.as_str() {
+                    "int" if upper == "PORT" || upper.ends_with("_PORT") => Some(ValueType::Port),
+                    "int" => Some(ValueType::Int),
+                    "bool" => Some(ValueType::Bool),
+                    _ => None,
+                };
+                if let Some(vt) = vt {
+                    acc.report.value_type = Some(vt);
+                    acc.report.type_source = Some("code".into());
+                }
+            }
+        }
+        if acc.report.value_type.is_none() {
             if let Some(vt) = infer_type(&acc.report.name, &concrete) {
                 acc.report.value_type = Some(vt);
                 acc.report.type_source = Some("inferred".into());
@@ -921,6 +1010,7 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         findings: Vec::new(),
         interp_vars,
         interp_required,
+        required_read_vars,
         local_paths,
     };
     ctx.interp = ctx.compose.interpolations.clone();
@@ -977,6 +1067,9 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
     }
     for src in &ctx.sources.gitlab {
         files.push(mk_file(&src.rel, "gitlab-ci", &ctx.git));
+    }
+    for rel in &ctx.ci.included_files {
+        files.push(mk_file(rel, "gitlab-ci", &ctx.git));
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
 

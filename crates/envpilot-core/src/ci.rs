@@ -90,6 +90,23 @@ pub fn scan_github(file: &str, content: &str) -> CiScan {
     if let Some(env) = root.get("env") {
         github_env_map(env, file, Some("workflow"), &mut scan.decls);
     }
+    // Reusable workflow secrets (`on.workflow_call.secrets`) are provided by the caller.
+    if let Some(workflow_call) = root.get("on").and_then(|on| on.get("workflow_call")) {
+        if let Some(secrets) = workflow_call.get("secrets").and_then(|s| s.as_map()) {
+            for (key, _) in secrets {
+                scan.decls.push(RawDecl {
+                    var: key.name.clone(),
+                    file: file.to_string(),
+                    line: key.line,
+                    column: key.col,
+                    origin: Origin::Github,
+                    value: None,
+                    reference: true,
+                    service: Some("workflow_call".to_string()),
+                });
+            }
+        }
+    }
     if let Some(jobs) = root.get("jobs").and_then(|j| j.as_map()) {
         for (job_key, job_node) in jobs {
             if let Some(env) = job_node.get("env") {
@@ -304,6 +321,40 @@ jobs:
         assert!(scan.usages.contains("ENV_FROM_ELSEWHERE"));
         let step_decl = scan.decls.iter().find(|d| d.var == "DEBUG").unwrap();
         assert_eq!(step_decl.line, 17);
+    }
+
+    #[test]
+    fn collects_workflow_call_secret_declarations() {
+        let src = r#"
+name: Reusable
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+    secrets:
+      DEPLOY_TOKEN:
+        required: true
+      NPM_TOKEN:
+        required: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ secrets.DEPLOY_TOKEN }}"
+"#;
+        let scan = scan_github(".github/workflows/reusable.yml", src);
+        assert!(
+            scan.decls
+                .iter()
+                .any(|d| d.var == "DEPLOY_TOKEN" && d.reference)
+        );
+        assert!(
+            scan.decls
+                .iter()
+                .any(|d| d.var == "NPM_TOKEN" && d.reference)
+        );
+        assert!(!scan.decls.iter().any(|d| d.var == "environment"));
     }
 
     #[test]

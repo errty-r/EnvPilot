@@ -114,7 +114,7 @@ pub fn all_rules() -> Vec<RuleInfo> {
             "Invalid value format",
             "types",
             Error,
-            "A value does not match the variable's type: explicit config type, type inferred from the name, or type inferred from code/value patterns. Placeholders and values containing $ are skipped.",
+            "A value does not match the variable's type: explicit config type, type inferred from code usage (Number/Boolean/comparisons/parse), type inferred from the name, or value patterns. Placeholders and values containing $ are skipped.",
             "Fix the value or override the type in envpilot.toml.",
         ),
         rule(
