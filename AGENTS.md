@@ -142,10 +142,11 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   has display-width aware `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use
   them, not `.length`, for layout math). `index.tsx` owns renderer/client lifecycle;
   `args.ts` parses `--theme`, `--[no-]background`, `--border`, `--config`, `--help`.
-- Views: `overview` (landing dashboard that combines everything on one screen:
-  Findings with severity counts, Rules with count bars, Files with count bars,
-  Source coverage bars and Severity bars, with height-aware budgets and
-  "… more · press N" hints), `findings`, `files`, `variables`, `rules`. `1–5` jump
+- Views: `overview` (landing dashboard laid out as a 2×2 grid of separate small
+  bordered windows: Findings, Files, Rules, and Source coverage + Severity; each
+  window has its own title/border, respects the rounded/straight border setting,
+  uses height-aware budgets and shows "… more · press N" hints), `findings`, `files`,
+  `variables`, `rules`. `1–5` jump
   directly, `Tab` / `Shift+Tab` cycle. Each list supports `/` search (live while
   typing, Enter applies), `o` sort cycle, `f` severity filter, `Esc` clears all
   filters; filters are shown on the right of `TabsBar`.
