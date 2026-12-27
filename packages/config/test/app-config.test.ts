@@ -1,0 +1,169 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  DEFAULT_APP_CONFIG,
+  DEFAULT_APP_CONFIG_TOML,
+  SYSTEM_THEME_ID,
+  THEMES,
+  THEME_IDS,
+  applyUiOverrides,
+  createDefaultAppConfig,
+  defaultConfigPath,
+  detectModeFromColorFgbg,
+  isThemeId,
+  loadAppConfig,
+  nextThemeId,
+  resolveTheme,
+  themeChoices,
+} from "../src/index";
+
+const temps: string[] = [];
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "envpilot-config-test-"));
+  temps.push(dir);
+  return dir;
+}
+afterAll(() => {
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("theme registry", () => {
+  test("has many themes plus the mandatory system theme", () => {
+    expect(THEMES.length).toBeGreaterThanOrEqual(12);
+    expect(THEME_IDS[0]).toBe("system");
+    expect(isThemeId("system")).toBe(true);
+    expect(isThemeId("tokyo-night")).toBe(true);
+    expect(isThemeId("nope")).toBe(false);
+    const ids = new Set(THEMES.map((t) => t.id));
+    expect(ids.size).toBe(THEMES.length);
+    expect(themeChoices().length).toBe(THEMES.length + 1);
+  });
+
+  test("every theme defines all palette colors as hex values", () => {
+    const keys = [
+      "bg", "bar", "panel", "selected", "border", "borderFocus", "text", "dim", "faint",
+      "red", "yellow", "green", "cyan", "magenta", "blue",
+    ] as const;
+    for (const theme of THEMES) {
+      for (const key of keys) {
+        expect(theme.colors[key]).toMatch(/^#[0-9a-f]{6}$/i);
+      }
+      expect(["dark", "light"]).toContain(theme.mode);
+    }
+    expect(THEMES.some((t) => t.mode === "light")).toBe(true);
+    expect(THEMES.some((t) => t.mode === "dark")).toBe(true);
+  });
+
+  test("system theme follows light and dark modes", () => {
+    const dark = resolveTheme("system", "dark");
+    const light = resolveTheme("system", "light");
+    expect(dark.id).toBe(SYSTEM_THEME_ID);
+    expect(dark.mode).toBe("dark");
+    expect(light.mode).toBe("light");
+    expect(dark.colors.bg).not.toBe(light.colors.bg);
+    expect(resolveTheme("nord", "light").id).toBe("nord");
+    expect(resolveTheme("unknown-theme", "dark").id).toBe(SYSTEM_THEME_ID);
+  });
+
+  test("nextThemeId cycles through all themes including system", () => {
+    let id = SYSTEM_THEME_ID;
+    const seen: string[] = [];
+    for (let i = 0; i < THEME_IDS.length; i++) {
+      seen.push(id);
+      id = nextThemeId(id);
+    }
+    expect(id).toBe(SYSTEM_THEME_ID);
+    expect(new Set(seen).size).toBe(THEME_IDS.length);
+  });
+});
+
+describe("app config", () => {
+  test("default path honors ENVPILOT_CONFIG and XDG_CONFIG_HOME", () => {
+    expect(defaultConfigPath({ ENVPILOT_CONFIG: "/custom.toml" } as NodeJS.ProcessEnv)).toBe("/custom.toml");
+    expect(defaultConfigPath({ XDG_CONFIG_HOME: "/xdg", HOME: "/home/u" } as NodeJS.ProcessEnv)).toBe(
+      "/xdg/envpilot/config.toml",
+    );
+    expect(defaultConfigPath({ HOME: "/home/u" } as NodeJS.ProcessEnv)).toBe("/home/u/.config/envpilot/config.toml");
+  });
+
+  test("missing config returns defaults", () => {
+    const dir = tempDir();
+    const loaded = loadAppConfig({ path: join(dir, "config.toml") });
+    expect(loaded.exists).toBe(false);
+    expect(loaded.warnings).toEqual([]);
+    expect(loaded.config).toEqual(DEFAULT_APP_CONFIG);
+  });
+
+  test("loads theme and background from TOML", () => {
+    const dir = tempDir();
+    const path = join(dir, "config.toml");
+    writeFileSync(path, `[ui]\ntheme = "tokyo-night"\nbackground = false\n`);
+    const loaded = loadAppConfig({ path });
+    expect(loaded.warnings).toEqual([]);
+    expect(loaded.config.ui.theme).toBe("tokyo-night");
+    expect(loaded.config.ui.background).toBe(false);
+  });
+
+  test("partial config keeps defaults for missing keys", () => {
+    const dir = tempDir();
+    const path = join(dir, "config.toml");
+    writeFileSync(path, `[ui]\ntheme = "nord"\n`);
+    const loaded = loadAppConfig({ path });
+    expect(loaded.config.ui).toEqual({ theme: "nord", background: true });
+  });
+
+  test("bad values produce warnings and fall back to defaults", () => {
+    const dir = tempDir();
+    const path = join(dir, "config.toml");
+    writeFileSync(path, `[ui]\ntheme = "does-not-exist"\nbackground = "yes"\n`);
+    const loaded = loadAppConfig({ path });
+    expect(loaded.config.ui).toEqual({ theme: "system", background: true });
+    expect(loaded.warnings.length).toBe(2);
+    expect(loaded.warnings[0]).toContain("unknown ui.theme");
+    expect(loaded.warnings[1]).toContain("ui.background");
+  });
+
+  test("broken TOML produces a warning instead of throwing", () => {
+    const dir = tempDir();
+    const path = join(dir, "config.toml");
+    writeFileSync(path, `[ui\ntheme = "nord"\n`);
+    const loaded = loadAppConfig({ path });
+    expect(loaded.config).toEqual(DEFAULT_APP_CONFIG);
+    expect(loaded.warnings[0]).toContain("cannot parse");
+  });
+
+  test("createDefaultAppConfig writes template and never overwrites", () => {
+    const dir = tempDir();
+    const path = join(dir, "nested", "config.toml");
+    const first = createDefaultAppConfig(path);
+    expect(first.created).toBe(true);
+    expect(existsSync(path)).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe(DEFAULT_APP_CONFIG_TOML);
+    expect(loadAppConfig({ path }).config).toEqual(DEFAULT_APP_CONFIG);
+
+    writeFileSync(path, `[ui]\ntheme = "dracula"\n`);
+    const second = createDefaultAppConfig(path);
+    expect(second.created).toBe(false);
+    expect(readFileSync(path, "utf8")).toContain("dracula");
+  });
+
+  test("applyUiOverrides applies valid overrides only", () => {
+    const base = { ui: { theme: "nord", background: true } };
+    expect(applyUiOverrides(base, { theme: "dracula", background: false })).toEqual({
+      ui: { theme: "dracula", background: false },
+    });
+    expect(applyUiOverrides(base, { theme: "bogus" }).ui.theme).toBe("nord");
+    expect(base.ui.theme).toBe("nord");
+  });
+
+  test("COLORFGBG heuristic", () => {
+    expect(detectModeFromColorFgbg("15;0")).toBe("dark");
+    expect(detectModeFromColorFgbg("0;15")).toBe("light");
+    expect(detectModeFromColorFgbg("0;7")).toBe("light");
+    expect(detectModeFromColorFgbg("0;8")).toBe("dark");
+    expect(detectModeFromColorFgbg(undefined)).toBeNull();
+    expect(detectModeFromColorFgbg("garbage")).toBeNull();
+  });
+});
