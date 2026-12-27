@@ -1,7 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ThemeColors } from "@envpilot/config";
-import { formatValueType, type Finding, type Fix, type Severity, type VariableReport } from "@envpilot/engine";
+import {
+  formatValueType,
+  type Finding,
+  type Fix,
+  type RuleInfo,
+  type Severity,
+  type VariableReport,
+} from "@envpilot/engine";
+import type { FileItem, RuleItem } from "./views";
 import { displayWidth, padEnd, truncate, wrapText } from "./text";
 
 export interface Seg {
@@ -206,5 +214,100 @@ export function buildVariableDetail(
       out.push([{ text: `  … ${related.length - 6} more`, color: colors.faint }]);
     }
   }
+  return out;
+}
+
+export function buildFileDetail(
+  item: FileItem,
+  findings: Finding[],
+  width: number,
+  colors: ThemeColors,
+): Seg[][] {
+  const out: Seg[][] = [];
+  out.push([{ text: item.path, color: colors.cyan }]);
+  out.push(blankLine());
+  if (item.kind) {
+    out.push(field("Kind", item.kind, colors.text, colors));
+  }
+  if (item.gitIgnored !== undefined) {
+    const git = item.gitTracked === true
+      ? "tracked"
+      : item.gitIgnored
+        ? "ignored"
+        : item.gitTracked === false
+          ? "untracked"
+          : "not ignored";
+    out.push(field("Git", git, item.gitIgnored ? colors.green : colors.text, colors));
+  }
+  out.push([
+    { text: padEnd("Findings", 10), color: colors.dim },
+    { text: `✖ ${item.errors} `, color: colors.red },
+    { text: `▲ ${item.warnings} `, color: colors.yellow },
+    { text: `● ${item.infos}`, color: colors.cyan },
+  ]);
+  const fileFindings = findings
+    .filter((f) => f.file === item.path)
+    .sort(
+      (a, b) =>
+        severityRankOf(a.severity) - severityRankOf(b.severity) || (a.line ?? 0) - (b.line ?? 0),
+    );
+  out.push(blankLine());
+  out.push([{ text: `Findings (${fileFindings.length})`, color: colors.dim }]);
+  if (fileFindings.length === 0) {
+    out.push([{ text: "  none", color: colors.faint }]);
+  }
+  const limit = Math.max(4, Math.min(fileFindings.length, 12));
+  for (const f of fileFindings.slice(0, limit)) {
+    out.push([
+      { text: `  ${severityIcon(f.severity)} `, color: severityColor(colors, f.severity) },
+      { text: `${padEnd(f.rule, 18)} `, color: colors.blue },
+      { text: `${f.variable ?? "—"}${f.line !== undefined ? `:${f.line}` : ""}`, color: colors.text },
+    ]);
+  }
+  if (fileFindings.length > limit) {
+    out.push([{ text: `  … ${fileFindings.length - limit} more`, color: colors.faint }]);
+  }
+  out.push(blankLine());
+  pushWrapped(out, "Enter opens these findings in the Findings view.", width, colors.faint);
+  return out;
+}
+
+function severityRankOf(severity: Severity): number {
+  return severity === "error" ? 0 : severity === "warning" ? 1 : 2;
+}
+
+export function buildRuleDetail(
+  item: RuleItem,
+  info: RuleInfo | undefined,
+  width: number,
+  colors: ThemeColors,
+): Seg[][] {
+  const out: Seg[][] = [];
+  out.push([
+    { text: `${severityIcon(item.severity)} `, color: severityColor(colors, item.severity) },
+    { text: item.severity.toUpperCase(), color: severityColor(colors, item.severity) },
+    { text: `  ${item.id}`, color: colors.blue },
+  ]);
+  out.push(blankLine());
+  out.push([{ text: info?.title ?? item.title, color: colors.text }]);
+  out.push(field("Category", info?.category ?? item.category, colors.dim, colors));
+  out.push([
+    { text: padEnd("Occurs", 10), color: colors.dim },
+    { text: item.count > 0 ? `${item.count}` : "not detected", color: item.count > 0 ? colors.yellow : colors.faint },
+  ]);
+  if (info?.description) {
+    out.push(blankLine());
+    pushWrapped(out, info.description, width, colors.text);
+  }
+  if (info?.hint) {
+    out.push(blankLine());
+    pushWrapped(out, info.hint, width, colors.dim, "↳ ");
+  }
+  out.push(blankLine());
+  out.push(sectionTitle("Configuration", width, colors.border));
+  pushWrapped(out, `ignore = ["${item.id}"]`, width, colors.green);
+  pushWrapped(out, `ignore = ["${item.id}:VARIABLE"]`, width, colors.green);
+  out.push(blankLine());
+  pushWrapped(out, "Enter filters findings by this rule · i ignores it · ? opens full help.", width, colors.faint);
   return out;
 }
