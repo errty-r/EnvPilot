@@ -99,11 +99,12 @@ describe("app config", () => {
   test("loads theme and background from TOML", () => {
     const dir = tempDir();
     const path = join(dir, "config.toml");
-    writeFileSync(path, `[ui]\ntheme = "tokyo-night"\nbackground = false\n`);
+    writeFileSync(path, `[ui]\ntheme = "tokyo-night"\nbackground = false\nborder = "straight"\n`);
     const loaded = loadAppConfig({ path });
     expect(loaded.warnings).toEqual([]);
     expect(loaded.config.ui.theme).toBe("tokyo-night");
     expect(loaded.config.ui.background).toBe(false);
+    expect(loaded.config.ui.border).toBe("straight");
   });
 
   test("partial config keeps defaults for missing keys", () => {
@@ -111,18 +112,19 @@ describe("app config", () => {
     const path = join(dir, "config.toml");
     writeFileSync(path, `[ui]\ntheme = "nord"\n`);
     const loaded = loadAppConfig({ path });
-    expect(loaded.config.ui).toEqual({ theme: "nord", background: true });
+    expect(loaded.config.ui).toEqual({ theme: "nord", background: true, border: "rounded" });
   });
 
   test("bad values produce warnings and fall back to defaults", () => {
     const dir = tempDir();
     const path = join(dir, "config.toml");
-    writeFileSync(path, `[ui]\ntheme = "does-not-exist"\nbackground = "yes"\n`);
+    writeFileSync(path, `[ui]\ntheme = "does-not-exist"\nbackground = "yes"\nborder = "curvy"\n`);
     const loaded = loadAppConfig({ path });
-    expect(loaded.config.ui).toEqual({ theme: "system", background: true });
-    expect(loaded.warnings.length).toBe(2);
+    expect(loaded.config.ui).toEqual({ theme: "system", background: true, border: "rounded" });
+    expect(loaded.warnings.length).toBe(3);
     expect(loaded.warnings[0]).toContain("unknown ui.theme");
     expect(loaded.warnings[1]).toContain("ui.background");
+    expect(loaded.warnings[2]).toContain("ui.border");
   });
 
   test("broken TOML produces a warning instead of throwing", () => {
@@ -141,6 +143,7 @@ describe("app config", () => {
     expect(first.created).toBe(true);
     expect(existsSync(path)).toBe(true);
     expect(readFileSync(path, "utf8")).toBe(DEFAULT_APP_CONFIG_TOML);
+    expect(readFileSync(path, "utf8")).toContain('border = "rounded"');
     expect(loadAppConfig({ path }).config).toEqual(DEFAULT_APP_CONFIG);
 
     writeFileSync(path, `[ui]\ntheme = "dracula"\n`);
@@ -150,14 +153,25 @@ describe("app config", () => {
   });
 
   test("applyUiOverrides applies valid overrides only", () => {
-    const base = { theme: "nord", background: true };
-    expect(applyUiOverrides(base, { theme: "dracula", background: false })).toEqual({
+    const base = { theme: "nord", background: true, border: "rounded" as const };
+    expect(applyUiOverrides(base, { theme: "dracula", background: false, border: "straight" })).toEqual({
       theme: "dracula",
       background: false,
+      border: "straight",
     });
     expect(applyUiOverrides(base, { theme: "bogus" }).theme).toBe("nord");
     expect(applyUiOverrides(base, { background: false }).background).toBe(false);
+    expect(applyUiOverrides(base, { border: "curvy" as never }).border).toBe("rounded");
     expect(base.theme).toBe("nord");
+  });
+
+  test("loads straight border style from TOML", () => {
+    const dir = tempDir();
+    const path = join(dir, "config.toml");
+    writeFileSync(path, `[ui]\nborder = "straight"\n`);
+    const loaded = loadAppConfig({ path });
+    expect(loaded.warnings).toEqual([]);
+    expect(loaded.config.ui).toEqual({ theme: "system", background: true, border: "straight" });
   });
 
   test("COLORFGBG heuristic", () => {

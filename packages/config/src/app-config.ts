@@ -4,12 +4,21 @@ import { dirname, join } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { SYSTEM_THEME_ID, isThemeId, type ThemeMode } from "./themes";
 
+/** Panel border shape. */
+export type BorderStyle = "rounded" | "straight";
+
+export function isBorderStyle(value: unknown): value is BorderStyle {
+  return value === "rounded" || value === "straight";
+}
+
 /** User-facing application settings stored in `~/.config/envpilot/config.toml`. */
 export interface UiConfig {
   /** Theme id (`system` or one from `THEMES`). */
   theme: string;
   /** When false the TUI never fills backgrounds, keeping the terminal transparent. */
   background: boolean;
+  /** Panel borders: rounded corners or straight lines. */
+  border: BorderStyle;
 }
 
 export interface AppConfig {
@@ -17,7 +26,7 @@ export interface AppConfig {
 }
 
 export const DEFAULT_APP_CONFIG: AppConfig = {
-  ui: { theme: SYSTEM_THEME_ID, background: true },
+  ui: { theme: SYSTEM_THEME_ID, background: true, border: "rounded" },
 };
 
 export const DEFAULT_APP_CONFIG_TOML = `# EnvPilot user configuration.
@@ -29,6 +38,9 @@ theme = "system"
 
 # Set to false to keep your terminal background (the TUI becomes transparent).
 background = true
+
+# Panel borders: "rounded" or "straight".
+border = "rounded"
 `;
 
 /** Path of the user config: `ENVPILOT_CONFIG`, else `$XDG_CONFIG_HOME/envpilot/config.toml`, else `~/.config/envpilot/config.toml`. */
@@ -88,6 +100,15 @@ export function loadAppConfig(options: LoadAppConfigOptions = {}): LoadedAppConf
         warnings.push(`config: ui.background in ${path} must be true or false; using true`);
       }
     }
+    if (table.border !== undefined) {
+      if (isBorderStyle(table.border)) {
+        config.ui.border = table.border;
+      } else {
+        warnings.push(
+          `config: ui.border in ${path} must be "rounded" or "straight"; using "rounded"`,
+        );
+      }
+    }
   } catch (error) {
     warnings.push(`config: cannot parse ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -113,6 +134,7 @@ export function createDefaultAppConfig(path: string = defaultConfigPath()): Crea
 export interface UiOverrides {
   theme?: string;
   background?: boolean;
+  border?: BorderStyle;
 }
 
 /** Applies CLI overrides on top of loaded UI settings without mutating the input. */
@@ -120,6 +142,7 @@ export function applyUiOverrides(ui: UiConfig, overrides: UiOverrides): UiConfig
   return {
     theme: overrides.theme !== undefined && isThemeId(overrides.theme) ? overrides.theme : ui.theme,
     background: overrides.background ?? ui.background,
+    border: isBorderStyle(overrides.border) ? overrides.border : ui.border,
   };
 }
 
