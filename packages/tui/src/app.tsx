@@ -1,13 +1,15 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CliRenderEvents } from "@opentui/core";
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
 import {
   SYSTEM_THEME_ID,
   detectSystemMode,
+  isUsableTerminalPalette,
   nextThemeId,
+  resolveSystemMode,
   resolveThemeSafe,
+  type BorderStyle as UiBorderStyle,
+  type TerminalPalette,
   type ThemeColors,
   type ThemeMode,
   type UiConfig,
@@ -19,8 +21,24 @@ import {
   type Finding,
   type Fix,
   type Severity,
-  type VariableReport,
 } from "@envpilot/engine";
+import {
+  FooterBar,
+  HelpPanel,
+  SummaryBar,
+  TopBar,
+  borderStyleFor,
+  listColumnHeader,
+  type KeyHint,
+  type Notice,
+} from "./components";
+import {
+  buildFindingDetail,
+  buildVariableDetail,
+  severityColor,
+  severityIcon,
+} from "./lib/detail";
+import { padEnd, truncate, wrapText } from "./lib/text";
 
 type View = "findings" | "variables";
 type Filter = "all" | Severity;
@@ -31,227 +49,14 @@ interface DialogState {
   error?: string;
 }
 
-interface Seg {
-  text: string;
-  color?: string;
-}
-
 const FILTERS: Filter[] = ["all", "error", "warning", "info"];
-
-function severityColor(colors: ThemeColors, severity: Severity): string {
-  return severity === "error" ? colors.red : severity === "warning" ? colors.yellow : colors.cyan;
-}
-
-function severityIcon(severity: Severity): string {
-  return severity === "error" ? "✖" : severity === "warning" ? "▲" : "●";
-}
-
-function cut(text: string, max: number): string {
-  if (max <= 0) return "";
-  if (text.length <= max) return text;
-  if (max === 1) return "…";
-  return `${text.slice(0, max - 1)}…`;
-}
-
-function wrap(text: string, width: number): string[] {
-  const w = Math.max(8, width);
-  const out: string[] = [];
-  for (const paragraph of text.split("\n")) {
-    if (paragraph.length === 0) {
-      out.push("");
-      continue;
-    }
-    let line = "";
-    for (const word of paragraph.split(/\s+/)) {
-      if (!word) continue;
-      if (line.length === 0) {
-        line = word;
-      } else if (line.length + 1 + word.length <= w) {
-        line += ` ${word}`;
-      } else {
-        out.push(line);
-        line = word;
-      }
-      while (line.length > w) {
-        out.push(line.slice(0, w));
-        line = line.slice(w);
-      }
-    }
-    if (line.length > 0) out.push(line);
-  }
-  return out;
-}
-
-function pushWrapped(out: Seg[][], text: string, width: number, color?: string, prefix = "") {
-  const lines = wrap(text, Math.max(8, width - prefix.length));
-  lines.forEach((line, idx) => {
-    out.push([{ text: idx === 0 ? `${prefix}${line}` : `${" ".repeat(prefix.length)}${line}`, color }]);
-  });
-}
-
-function presenceSymbol(present: boolean): string {
-  return present ? "●" : "·";
-}
-
-function presenceColor(colors: ThemeColors, present: boolean): string {
-  return present ? colors.green : colors.faint;
-}
+const MIN_WIDTH = 64;
+const MIN_HEIGHT = 18;
 
 function shortLocation(finding: Finding): string {
   if (!finding.file) return "project";
   if (finding.line === undefined) return finding.file;
   return `${finding.file}:${finding.line}`;
-}
-
-function previewEdits(root: string, fix: Fix, width: number, colors: ThemeColors, out: Seg[][]) {
-  let content = "";
-  try {
-    content = readFileSync(join(root, fix.file), "utf8");
-  } catch {
-    // File vanished between analysis and render; skip preview.
-  }
-  const usable = Math.max(8, width - 3);
-  for (const edit of fix.edits) {
-    const removed = content.slice(edit.start, edit.end);
-    for (const line of removed.split("\n")) {
-      if (line.length === 0) continue;
-      for (const [i, part] of wrap(line, usable).entries()) {
-        out.push([{ text: `${i === 0 ? "- " : "  "}${part}`, color: colors.red }]);
-      }
-    }
-    for (const line of edit.newText.split("\n")) {
-      if (line.length === 0) continue;
-      for (const [i, part] of wrap(line, usable).entries()) {
-        out.push([{ text: `${i === 0 ? "+ " : "  "}${part}`, color: colors.green }]);
-      }
-    }
-  }
-}
-
-function buildFindingDetail(
-  finding: Finding,
-  fix: Fix | undefined,
-  root: string,
-  width: number,
-  dialogActive: boolean,
-  colors: ThemeColors,
-): Seg[][] {
-  const out: Seg[][] = [];
-  out.push([
-    { text: `${severityIcon(finding.severity)} `, color: severityColor(colors, finding.severity) },
-    { text: finding.severity, color: severityColor(colors, finding.severity) },
-    { text: `  ${finding.rule}`, color: colors.blue },
-  ]);
-  out.push([]);
-  pushWrapped(out, finding.message, width, colors.text);
-  if (finding.variable) pushWrapped(out, `Variable: ${finding.variable}`, width, colors.cyan);
-  out.push([
-    {
-      text: `File: ${shortLocation(finding)}${finding.column !== undefined ? `:${finding.column}` : ""}`,
-      color: colors.dim,
-    },
-  ]);
-  if (finding.source) out.push([{ text: `Source: ${finding.source}`, color: colors.dim }]);
-  if (finding.hint) {
-    out.push([]);
-    pushWrapped(out, finding.hint, width, colors.dim, "↳ ");
-  }
-  if (fix) {
-    out.push([]);
-    out.push([
-      { text: "Fix ", color: colors.green },
-      { text: fix.safety === "safe" ? "[safe]" : "[review]", color: fix.safety === "safe" ? colors.green : colors.yellow },
-    ]);
-    pushWrapped(out, fix.title, width, colors.text);
-    out.push([]);
-    previewEdits(root, fix, width, colors, out);
-    if (dialogActive) {
-      out.push([]);
-      out.push([{ text: "Apply this fix?", color: colors.yellow }]);
-      out.push([
-        { text: "[y]", color: colors.green },
-        { text: " yes   ", color: colors.text },
-        { text: "[n]", color: colors.red },
-        { text: " no", color: colors.text },
-      ]);
-    }
-  }
-  return out;
-}
-
-function buildVariableDetail(variable: VariableReport, findings: Finding[], width: number, colors: ThemeColors): Seg[][] {
-  const out: Seg[][] = [];
-  out.push([{ text: variable.name, color: colors.cyan }]);
-  const typeLabel = formatValueType(variable.valueType);
-  out.push([
-    { text: `Type: ${typeLabel}`, color: colors.text },
-    ...(variable.typeSource ? [{ text: ` (${variable.typeSource})`, color: colors.dim }] : []),
-  ]);
-  out.push([]);
-  const p = variable.presence;
-  const presenceEntries: Array<[string, boolean]> = [
-    ["example", p.example],
-    ["local", p.local],
-    ["CI", p.ci],
-    ["Compose", p.compose],
-    ["code", p.code],
-  ];
-  const presenceSegs: Seg[] = [{ text: "Presence: ", color: colors.dim }];
-  presenceEntries.forEach(([label, present], idx) => {
-    presenceSegs.push({ text: `${label} `, color: colors.dim });
-    presenceSegs.push({
-      text: `${presenceSymbol(present)}${idx < presenceEntries.length - 1 ? "  " : ""}`,
-      color: presenceColor(colors, present),
-    });
-  });
-  out.push(presenceSegs);
-  out.push([]);
-
-  out.push([{ text: `Declarations (${variable.occurrences.length})`, color: colors.dim }]);
-  if (variable.occurrences.length === 0) {
-    out.push([{ text: "  none", color: colors.faint }]);
-  }
-  for (const occ of variable.occurrences) {
-    const where = `${occ.file}:${occ.line}`;
-    let valueText: string;
-    if (occ.valueState === "reference") valueText = "(reference)";
-    else if (occ.valueState === "unset") valueText = "(unset)";
-    else if (!occ.value) valueText = "(empty)";
-    else valueText = occ.value;
-    out.push([
-      { text: `  ${where} `, color: colors.text },
-      { text: `[${occ.source}${occ.service ? `:${occ.service}` : ""}] `, color: colors.dim },
-      { text: valueText, color: occ.secret ? colors.magenta : colors.dim },
-    ]);
-  }
-  out.push([]);
-  out.push([{ text: `Code reads (${variable.reads.length})`, color: colors.dim }]);
-  if (variable.reads.length === 0) {
-    out.push([{ text: "  none", color: colors.faint }]);
-  }
-  const maxReads = 8;
-  for (const read of variable.reads.slice(0, maxReads)) {
-    out.push([
-      { text: `  ${read.file}:${read.line}:${read.column} `, color: colors.text },
-      { text: `(${read.source})`, color: colors.dim },
-    ]);
-  }
-  if (variable.reads.length > maxReads) {
-    out.push([{ text: `  … ${variable.reads.length - maxReads} more`, color: colors.faint }]);
-  }
-  const related = findings.filter((f) => f.variable === variable.name);
-  if (related.length > 0) {
-    out.push([]);
-    out.push([{ text: `Findings (${related.length})`, color: colors.dim }]);
-    for (const f of related.slice(0, 6)) {
-      out.push([
-        { text: `  ${severityIcon(f.severity)} `, color: severityColor(colors, f.severity) },
-        { text: f.rule, color: colors.text },
-      ]);
-    }
-    if (related.length > 6) out.push([{ text: `  … ${related.length - 6} more`, color: colors.faint }]);
-  }
-  return out;
 }
 
 export interface AppProps {
@@ -266,46 +71,83 @@ export interface AppProps {
 export function App({ root, client, initialUi, configPath, warnings, onQuit }: AppProps) {
   const renderer = useRenderer();
   const { width, height } = useTerminalDimensions();
+
+  // Engine state.
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [watching, setWatching] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  // Navigation state.
   const [view, setView] = useState<View>("findings");
   const [filter, setFilter] = useState<Filter>("all");
   const [selected, setSelected] = useState(0);
   const [dialog, setDialog] = useState<DialogState | null>(null);
-  const [notice, setNotice] = useState<string | null>(warnings[0] ?? null);
-  const [retry, setRetry] = useState(0);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(
+    warnings[0] ? { text: warnings[0], tone: "warning" } : null,
+  );
+
+  // Appearance state. Theme/background/border switches are session-only;
+  // persistence lives in the TOML config file.
   const [themeId, setThemeId] = useState(initialUi.theme);
   const [background, setBackground] = useState(initialUi.background);
-  const [systemMode, setSystemMode] = useState<ThemeMode>(() => renderer.themeMode ?? detectSystemMode());
-  const resultRef = useRef<AnalysisResult | null>(null);
-  resultRef.current = result;
-
-  const resolvedTheme = resolveThemeSafe(themeId, systemMode);
+  const [border, setBorder] = useState<UiBorderStyle>(initialUi.border);
+  const [terminalPalette, setTerminalPalette] = useState<TerminalPalette | null>(null);
+  const [rendererMode, setRendererMode] = useState<ThemeMode | null>(null);
+  const fallbackMode = useMemo(() => detectSystemMode(), []);
+  const systemMode = resolveSystemMode({ palette: terminalPalette, rendererMode, fallback: fallbackMode });
+  const resolvedTheme = resolveThemeSafe(themeId, systemMode, terminalPalette);
   const C = resolvedTheme.colors;
   const transparent = !background;
   const fill = (color: string): string | undefined => (transparent ? undefined : color);
+  const borderMode = borderStyleFor(border);
 
-  // Follow the terminal's light/dark mode for the "system" theme.
+  const resultRef = useRef<AnalysisResult | null>(null);
+  resultRef.current = result;
+
+  // Terminal palette + theme mode detection, the same way OpenCode's TUI does it:
+  // read the terminal palette (OSC 4/10/11), listen for palette/theme updates,
+  // and derive the system theme from the terminal's own colors.
   useEffect(() => {
     let cancelled = false;
-    if (renderer.themeMode) setSystemMode(renderer.themeMode);
-    const handler = (payload: unknown) => {
-      const mode = typeof payload === "string" ? payload : (payload as { mode?: unknown } | null)?.mode;
-      if (mode === "dark" || mode === "light") setSystemMode(mode);
+    const applyPalette = (colors: TerminalPalette | null | undefined) => {
+      if (cancelled || !colors) return;
+      if (isUsableTerminalPalette(colors)) {
+        setTerminalPalette(colors);
+      }
     };
-    renderer.on(CliRenderEvents.THEME_MODE, handler);
-    renderer
-      .waitForThemeMode(250)
+    const onPalette = (payload: unknown) => applyPalette(payload as TerminalPalette);
+    const onThemeMode = (payload: unknown) => {
+      const mode =
+        typeof payload === "string" ? payload : (payload as { mode?: unknown } | null)?.mode;
+      if (mode === "dark" || mode === "light") setRendererMode(mode);
+    };
+    renderer.on(CliRenderEvents.PALETTE, onPalette);
+    renderer.on(CliRenderEvents.THEME_MODE, onThemeMode);
+    if (renderer.themeMode) setRendererMode(renderer.themeMode);
+    try {
+      void renderer
+        .getPalette({ size: 256 })
+        .then(applyPalette)
+        .catch(() => {
+          // Terminal did not answer OSC palette queries; fall back to mode detection.
+        });
+    } catch {
+      // Renderer cannot query the palette right now (e.g. suspended).
+    }
+    void renderer
+      .waitForThemeMode(300)
       .then((mode) => {
-        if (!cancelled && (mode === "dark" || mode === "light")) setSystemMode(mode);
+        if (!cancelled && (mode === "dark" || mode === "light")) setRendererMode(mode);
       })
       .catch(() => {
-        // Terminal does not report its theme; COLORFGBG/default fallback stays.
+        // Terminal does not report its theme mode.
       });
     return () => {
       cancelled = true;
-      renderer.off(CliRenderEvents.THEME_MODE, handler);
+      renderer.off(CliRenderEvents.PALETTE, onPalette);
+      renderer.off(CliRenderEvents.THEME_MODE, onThemeMode);
     };
   }, [renderer]);
 
@@ -347,11 +189,12 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     setSelected((s) => Math.min(s, Math.max(0, listLength - 1)));
   }, [listLength, view, filter]);
 
-  // If files changed underneath an open confirmation, close it.
+  // If files changed underneath an open confirmation, close it instead of
+  // applying a stale fix.
   useEffect(() => {
     if (dialog && !dialog.busy && result && !result.fixes.some((f) => f.id === dialog.fixId)) {
       setDialog(null);
-      setNotice("Files changed — this fix is no longer available");
+      setNotice({ text: "Files changed — this fix is no longer available", tone: "warning" });
     }
   }, [dialog, result]);
 
@@ -366,13 +209,16 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
         : undefined;
 
   const refresh = useCallback(async () => {
-    setNotice("Refreshing…");
+    setNotice({ text: "Refreshing…", tone: "info" });
     try {
       const fresh = await client.analyze(root);
       setResult(fresh);
-      setNotice("Updated");
+      setNotice({ text: "Updated", tone: "success" });
     } catch (err) {
-      setNotice(`Error: ${err instanceof Error ? err.message : String(err)}`);
+      setNotice({
+        text: `Error: ${err instanceof Error ? err.message : String(err)}`,
+        tone: "error",
+      });
     }
   }, [client, root]);
 
@@ -384,23 +230,29 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
       const response = await client.applyFixes(root, [current.fixId], true);
       setResult(response.result);
       setDialog(null);
-      const o = response.outcome;
-      if (o.errors.length > 0) {
-        setNotice(`Error: ${o.errors[0]}`);
+      const outcome = response.outcome;
+      if (outcome.errors.length > 0) {
+        setNotice({ text: `Error: ${outcome.errors[0]}`, tone: "error" });
       } else {
-        setNotice(`Applied: ${o.files.join(", ") || "—"}${o.backupDir ? " · backup created" : ""}`);
+        setNotice({
+          text: `Applied: ${outcome.files.join(", ") || "—"}${outcome.backupDir ? " · backup created" : ""}`,
+          tone: "success",
+        });
       }
     } catch (err) {
-      setDialog({ ...current, busy: false, error: err instanceof Error ? err.message : String(err) });
+      setDialog({
+        ...current,
+        busy: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }, [client, root, dialog]);
 
   const openFix = useCallback(() => {
-    if (view !== "findings" || !currentFinding) return;
-    if (!resultRef.current) return;
+    if (view !== "findings" || !currentFinding || !resultRef.current) return;
     const fix = resultRef.current.fixes.find((f) => f.id === currentFinding.fixId);
     if (!fix) {
-      setNotice("No automatic fix for this finding");
+      setNotice({ text: "No automatic fix for this finding", tone: "warning" });
       return;
     }
     setDialog({ fixId: fix.id, busy: false });
@@ -408,6 +260,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
 
   useKeyboard((key) => {
     const name = key.name;
+    const helpKey = name === "?" || (name === "/" && key.shift);
 
     if (error && !result) {
       if (name === "q" || (key.ctrl && name === "c")) onQuit();
@@ -424,8 +277,23 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
       return;
     }
 
+    if (helpOpen) {
+      if (name === "escape" || helpKey) {
+        setHelpOpen(false);
+        setNotice(null);
+      } else if (name === "q" || (key.ctrl && name === "c")) {
+        onQuit();
+      }
+      return;
+    }
+
     if (name === "q" || (key.ctrl && name === "c")) {
       onQuit();
+      return;
+    }
+    if (helpKey) {
+      setHelpOpen(true);
+      setNotice(null);
       return;
     }
     if (name === "up" || name === "k") {
@@ -454,12 +322,22 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     } else if (name === "t") {
       const next = nextThemeId(themeId);
       setThemeId(next);
-      const label = resolveThemeSafe(next, systemMode).name;
-      setNotice(next === SYSTEM_THEME_ID ? `Theme: ${label} (follows terminal)` : `Theme: ${label}`);
+      const label = resolveThemeSafe(next, systemMode, terminalPalette).name;
+      setNotice({
+        text: next === SYSTEM_THEME_ID ? `Theme: ${label} (follows terminal)` : `Theme: ${label}`,
+        tone: "info",
+      });
     } else if (name === "b") {
       const next = !background;
       setBackground(next);
-      setNotice(next ? "Background: on" : "Background: off (transparent terminal)");
+      setNotice({
+        text: next ? "Background: on" : "Background: off (transparent terminal)",
+        tone: "info",
+      });
+    } else if (name === "s") {
+      const next: UiBorderStyle = border === "rounded" ? "straight" : "rounded";
+      setBorder(next);
+      setNotice({ text: `Border: ${next}`, tone: "info" });
     } else if (name === "r") {
       void refresh();
     } else if (name === "return" || name === "enter") {
@@ -467,86 +345,158 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     }
   });
 
+  // ---- minimum terminal size ------------------------------------------------
+  if (width < MIN_WIDTH || height < MIN_HEIGHT) {
+    return (
+      <box
+        flexDirection="column"
+        width={width}
+        height={height}
+        backgroundColor={fill(C.bg)}
+        alignItems="center"
+        justifyContent="center"
+      >
+        <text fg={C.cyan}>◆ EnvPilot</text>
+        <text> </text>
+        <text fg={C.yellow}>Terminal too small</text>
+        <text fg={C.text}>EnvPilot needs at least {MIN_WIDTH} × {MIN_HEIGHT} cells</text>
+        <text fg={C.dim}>
+          (current {width} × {height})
+        </text>
+        <text> </text>
+        <text fg={C.dim}>
+          <span fg={C.cyan}>q</span> quit
+        </text>
+      </box>
+    );
+  }
+
+  // ---- designed error state -------------------------------------------------
+  if (error && !result) {
+    const errorLines = wrapText(error, Math.max(20, Math.min(width - 12, 76)));
+    return (
+      <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
+        <box height={1} backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
+          <text fg={C.cyan}>◆ EnvPilot</text>
+        </box>
+        <box
+          flexGrow={1}
+          flexDirection="column"
+          alignItems="center"
+          justifyContent="center"
+          paddingLeft={2}
+          paddingRight={2}
+        >
+          <text fg={C.red}>✖ Could not start the analysis engine</text>
+          <text> </text>
+          {errorLines.map((line, index) => (
+            <text key={index} wrapMode="none" fg={C.dim}>
+              {line}
+            </text>
+          ))}
+          <text> </text>
+          <text fg={C.dim}>
+            <span fg={C.cyan}>r</span> retry{"   "}
+            <span fg={C.cyan}>q</span> quit
+          </text>
+        </box>
+      </box>
+    );
+  }
+
+  // ---- designed loading state -----------------------------------------------
+  if (!result) {
+    return (
+      <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
+        <box height={1} backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
+          <text fg={C.cyan}>◆ EnvPilot</text>
+        </box>
+        <box flexGrow={1} flexDirection="column" alignItems="center" justifyContent="center" paddingLeft={2} paddingRight={2}>
+          <text fg={C.cyan}>◆</text>
+          <text fg={C.text}>Analyzing project…</text>
+          <text fg={C.dim}>{truncate(root, Math.max(10, width - 6))}</text>
+        </box>
+      </box>
+    );
+  }
+
   // ---- layout numbers -------------------------------------------------------
-  const leftWidth = Math.max(34, Math.min(Math.floor(width * 0.58), width - 24));
-  const rightWidth = Math.max(20, width - leftWidth);
-  const leftInner = Math.max(10, leftWidth - 6);
-  const rightInner = Math.max(10, rightWidth - 5);
-  const mainHeight = Math.max(6, height - 3);
-  const visibleRows = Math.max(1, mainHeight - 3);
-  const detailRows = Math.max(1, mainHeight - 2);
+  const mainHeight = Math.max(1, height - 5);
+  const panelContentHeight = Math.max(1, mainHeight - 2);
+  const visibleRows = Math.max(1, panelContentHeight - 2);
+  const detailRows = panelContentHeight;
+  const gap = 1;
+  const availableWidth = Math.max(1, width - 2 - gap);
+  const leftWidth = Math.max(30, Math.min(Math.floor((availableWidth * 0.58)), availableWidth - 24));
+  const rightWidth = Math.max(22, availableWidth - leftWidth);
+  const leftInner = Math.max(8, leftWidth - 6);
+  const rightInner = Math.max(8, rightWidth - 6);
   const start = Math.max(
     0,
     Math.min(selected - Math.floor(visibleRows / 2), Math.max(0, listLength - visibleRows)),
   );
-  const markerWidth = transparent ? 2 : 0;
+  const nameWidth = Math.max(10, Math.min(22, leftInner - 2 - 1 - 15 - 1 - 10));
 
   // ---- list rows ------------------------------------------------------------
-  const listRows: Array<{ key: string; node: ReactNode }> = [];
+  const listRows: ReactNode[] = [];
   if (view === "findings") {
+    const varWidth = 15;
+    const ruleWidth = 15;
     filteredFindings.slice(start, start + visibleRows).forEach((f, i) => {
       const index = start + i;
       const isSel = index === selected;
-      const loc = shortLocation(f);
-      listRows.push({
-        key: `${f.rule}:${f.variable ?? ""}:${loc}:${index}`,
-        node: (
-          <box
-            key={index}
-            height={1}
-            width="100%"
-            paddingLeft={1}
-            paddingRight={1}
-            backgroundColor={isSel ? fill(C.selected) : undefined}
-          >
-            <text wrapMode="none" truncate fg={C.text}>
-              {transparent ? <span fg={C.cyan}>{isSel ? "▸ " : "  "}</span> : null}
-              <span fg={severityColor(C, f.severity)}>{severityIcon(f.severity)} </span>
-              <span fg={C.blue}>{cut(f.rule, 15).padEnd(15)} </span>
-              <span fg={C.text}>{cut(f.variable ?? "—", 17).padEnd(17)} </span>
-              <span fg={C.dim}>{loc}</span>
-            </text>
-          </box>
-        ),
-      });
+      listRows.push(
+        <box
+          key={`${f.rule}:${f.variable ?? ""}:${index}`}
+          height={1}
+          width="100%"
+          paddingLeft={2}
+          paddingRight={2}
+          backgroundColor={isSel ? fill(C.selected) : undefined}
+        >
+          <text wrapMode="none" truncate fg={C.text}>
+            <span fg={isSel ? C.cyan : undefined}>{isSel ? "▸ " : "  "}</span>
+            <span fg={severityColor(C, f.severity)}>{severityIcon(f.severity)} </span>
+            <span fg={C.text}>{padEnd(truncate(f.variable ?? "—", varWidth - 1), varWidth)} </span>
+            <span fg={C.blue}>{padEnd(truncate(f.rule, ruleWidth - 1), ruleWidth)} </span>
+            <span fg={C.dim}>{shortLocation(f)}</span>
+          </text>
+        </box>,
+      );
     });
   } else {
-    const nameWidth = Math.max(14, Math.min(26, leftInner - 24 - markerWidth));
     variables.slice(start, start + visibleRows).forEach((v, i) => {
       const index = start + i;
       const isSel = index === selected;
-      const p = v.presence;
-      const dots = [p.example, p.local, p.ci, p.compose, p.code];
-      listRows.push({
-        key: `${v.name}:${index}`,
-        node: (
-          <box
-            key={index}
-            height={1}
-            width="100%"
-            paddingLeft={1}
-            paddingRight={1}
-            backgroundColor={isSel ? fill(C.selected) : undefined}
-          >
-            <text wrapMode="none" truncate fg={C.text}>
-              {transparent ? <span fg={C.cyan}>{isSel ? "▸ " : "  "}</span> : null}
-              <span fg={C.text}>{cut(v.name, nameWidth).padEnd(nameWidth)} </span>
-              {dots.map((present, di) => (
-                <span key={di} fg={presenceColor(C, present)}>
-                  {presenceSymbol(present)}{" "}
-                </span>
-              ))}
-              <span fg={C.dim}> </span>
-              <span fg={C.cyan}>{formatValueType(v.valueType)}</span>
-            </text>
-          </box>
-        ),
-      });
+      const dots = [v.presence.example, v.presence.local, v.presence.ci, v.presence.compose, v.presence.code];
+      listRows.push(
+        <box
+          key={`${v.name}:${index}`}
+          height={1}
+          width="100%"
+          paddingLeft={2}
+          paddingRight={2}
+          backgroundColor={isSel ? fill(C.selected) : undefined}
+        >
+          <text wrapMode="none" truncate fg={C.text}>
+            <span fg={isSel ? C.cyan : undefined}>{isSel ? "▸ " : "  "}</span>
+            <span fg={C.text}>{padEnd(truncate(v.name, nameWidth - 1), nameWidth)} </span>
+            {dots.map((present, di) => (
+              <span key={di} fg={present ? C.green : C.faint}>
+                {present ? "●" : "·"}
+                {"  "}
+              </span>
+            ))}
+            <span fg={C.dim}> </span>
+            <span fg={C.cyan}>{formatValueType(v.valueType)}</span>
+          </text>
+        </box>,
+      );
     });
   }
 
   // ---- detail lines ---------------------------------------------------------
-  let detailLines: Seg[][] = [];
+  let detailLines = [] as ReturnType<typeof buildFindingDetail>;
   if (dialog && currentFix) {
     detailLines = buildFindingDetail(
       dialogFinding ?? {
@@ -569,197 +519,200 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     detailLines = buildVariableDetail(currentVariable, findings, rightInner, C);
   }
 
-  // Reserve one row for the confirmation hint while a fix dialog is open.
   const detailCapacity = Math.max(1, detailRows - (dialog ? 1 : 0));
   const detailOverflow = detailLines.length > detailCapacity;
-  const shownDetails = detailOverflow
-    ? detailLines.slice(0, Math.max(1, detailCapacity - 1))
+  const visibleDetail = detailOverflow
+    ? detailLines.slice(0, Math.max(0, detailCapacity - 1))
     : detailLines;
+  const overflowCount = detailOverflow ? detailLines.length - Math.max(0, detailCapacity - 1) : 0;
 
-  const { errors, warnings: warningCount, infos } = result?.summary ?? {
-    errors: 0,
-    warnings: 0,
-    infos: 0,
-  };
+  // ---- empty states ---------------------------------------------------------
+  const emptyTitle =
+    view === "findings"
+      ? filter === "all"
+        ? "No findings"
+        : `No ${filter} findings`
+      : "No variables found";
+  const emptySubtitle =
+    view === "findings"
+      ? filter === "all"
+        ? "Configuration looks healthy."
+        : "Press f to change the filter."
+      : "Add .env.example or env reads to get started.";
+
+  // ---- titles, summary notice, footer --------------------------------------
   const leftTitle =
     view === "findings"
-      ? ` Findings · ${filteredFindings.length}${filter !== "all" ? ` · filter: ${filter}` : ""} `
+      ? ` Findings · ${filteredFindings.length}${filter !== "all" ? ` · ${filter}` : ""} `
       : ` Variables · ${variables.length} `;
   const rightTitle = dialog ? " Confirm fix " : view === "findings" ? " Finding " : " Variable ";
 
-  // ---- render ---------------------------------------------------------------
-  if (error && !result) {
-    return (
-      <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
-        <box height={1} backgroundColor={fill(C.bar)} paddingLeft={1}>
-          <text fg={C.cyan}>◆ EnvPilot</text>
-        </box>
-        <box flexGrow={1} flexDirection="column" alignItems="center" justifyContent="center" padding={2}>
-          <text fg={C.red}>Could not start the analysis engine</text>
-          <text> </text>
-          <text wrapMode="word" fg={C.text}>{error}</text>
-          <text> </text>
-          <text fg={C.dim}>r — retry · q — quit</text>
-        </box>
-      </box>
-    );
-  }
+  const summaryNotice: Notice | null = dialog?.error
+    ? { text: `error: ${dialog.error}`, tone: "error" }
+    : notice;
 
-  if (!result) {
-    return (
-      <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
-        <box height={1} backgroundColor={fill(C.bar)} paddingLeft={1}>
-          <text fg={C.cyan}>◆ EnvPilot</text>
-        </box>
-        <box flexGrow={1} alignItems="center" justifyContent="center">
-          <text fg={C.dim}>Analyzing project…</text>
-        </box>
-      </box>
-    );
+  let hints: KeyHint[];
+  let status = "";
+  if (dialog) {
+    hints = [
+      { key: "y", label: "apply" },
+      { key: "n / Esc", label: "cancel" },
+    ];
+  } else if (helpOpen) {
+    hints = [
+      { key: "? / Esc", label: "close help" },
+      { key: "q", label: "quit" },
+    ];
+  } else {
+    hints = [
+      { key: "↑↓", label: "move" },
+      { key: "Tab", label: "view" },
+      { key: "Enter", label: "fix" },
+      { key: "?", label: "help" },
+      { key: "q", label: "quit" },
+    ];
+    status = `${resolvedTheme.name} · ${border} · bg ${background ? "on" : "off"}`;
   }
-
-  const rightInfo = dialog?.error
-    ? `error: ${dialog.error}`
-    : notice ?? (watching ? "● live" : "○ watch off");
-  const footerKeys = dialog
-    ? "y apply · n / Esc cancel"
-    : "↑↓/jk move · Tab view · f filter · Enter fix · t theme · b background · r refresh · q quit";
-  const footerStatus = dialog ? "" : `theme: ${resolvedTheme.name} · background: ${background ? "on" : "off"}`;
 
   return (
     <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
-      <box height={1} flexDirection="row" backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
-        <text wrapMode="none" truncate fg={C.text}>
-          <span fg={C.cyan}>◆ EnvPilot</span>
-          <span fg={C.dim}> v{result.engineVersion}  </span>
-          <span fg={C.dim}>{cut(root, Math.max(10, width - 46))}</span>
-        </text>
-        <box flexGrow={1} />
-        <text wrapMode="none" truncate fg={C.dim}>
-          <span fg={C.green}>●</span> files <span fg={C.green}>●</span> code <span fg={C.green}>●</span> CI{" "}
-          <span fg={C.green}>●</span> Compose
-        </text>
-      </box>
-      <box height={1} flexDirection="row" paddingLeft={1} paddingRight={1} backgroundColor={fill(C.bar)}>
-        <text wrapMode="none" truncate fg={C.text}>
-          <span fg={C.red}>✖ {errors}</span>
-          <span fg={C.dim}> · </span>
-          <span fg={C.yellow}>▲ {warningCount}</span>
-          <span fg={C.dim}> · </span>
-          <span fg={C.cyan}>● {infos}</span>
-          <span fg={C.dim}>   variables: {result.summary.variables} · files: {result.summary.files} · fixes: {result.summary.fixes}</span>
-        </text>
-        <box flexGrow={1} />
-        <text wrapMode="none" truncate fg={dialog?.error ? C.red : notice ? C.yellow : watching ? C.green : C.dim}>
-          {cut(rightInfo, Math.max(10, Math.floor(width * 0.35)))}
-        </text>
-      </box>
+      <TopBar
+        colors={C}
+        fill={fill}
+        root={root}
+        version={result.engineVersion}
+        watching={watching}
+        width={width}
+      />
+      <SummaryBar colors={C} fill={fill} summary={result.summary} notice={summaryNotice} width={width} />
+      <box height={1} backgroundColor={fill(C.bg)} />
 
-      <box flexDirection="row" flexGrow={1} padding={0} backgroundColor={fill(C.bg)}>
+      {helpOpen ? (
         <box
-          width={leftWidth}
+          flexDirection="row"
           height={mainHeight}
-          flexDirection="column"
-          border
-          borderStyle="rounded"
-          borderColor={dialog ? C.border : C.borderFocus}
-          title={leftTitle}
-          titleColor={C.dim}
-          backgroundColor={fill(C.panel)}
+          paddingLeft={1}
+          paddingRight={1}
+          marginBottom={1}
+          backgroundColor={fill(C.bg)}
         >
-          <box height={1} width="100%" paddingLeft={2 + markerWidth} paddingRight={1} backgroundColor={fill(C.panel)}>
-            {view === "findings" ? (
+          <HelpPanel colors={C} fill={fill} border={borderMode} height={mainHeight} configPath={configPath} />
+        </box>
+      ) : (
+        <box
+          flexDirection="row"
+          height={mainHeight}
+          paddingLeft={1}
+          paddingRight={1}
+          marginBottom={1}
+          backgroundColor={fill(C.bg)}
+        >
+          <box
+            width={leftWidth}
+            height={mainHeight}
+            flexDirection="column"
+            border
+            borderStyle={borderMode}
+            borderColor={dialog ? C.border : C.borderFocus}
+            title={leftTitle}
+            titleColor={C.dim}
+            backgroundColor={fill(C.panel)}
+          >
+            <box height={1} paddingLeft={2} paddingRight={2} backgroundColor={fill(C.panel)}>
               <text wrapMode="none" truncate fg={C.faint}>
-                {cut("RULE            VARIABLE            FILE", leftInner)}
+                {listColumnHeader(view, nameWidth)}
               </text>
+            </box>
+            <box height={1} paddingLeft={2} paddingRight={2} backgroundColor={fill(C.panel)}>
+              <text wrapMode="none" fg={C.border}>
+                {"─".repeat(Math.max(1, leftInner))}
+              </text>
+            </box>
+            {listLength === 0 ? (
+              <box
+                flexGrow={1}
+                flexDirection="column"
+                alignItems="center"
+                justifyContent="center"
+                paddingLeft={2}
+                paddingRight={2}
+              >
+                <text fg={C.text}>{emptyTitle}</text>
+                <text fg={C.dim}>{emptySubtitle}</text>
+              </box>
             ) : (
-              <text wrapMode="none" truncate fg={C.faint}>
-                {`${cut("VARIABLE", Math.max(14, Math.min(26, leftInner - 24 - markerWidth))).padEnd(Math.max(14, Math.min(26, leftInner - 24 - markerWidth)))}  EX LC CI CM CD  TYPE`}
-              </text>
+              listRows
             )}
           </box>
-          {listRows.length === 0 ? (
-            <box flexGrow={1} paddingLeft={2} paddingTop={1}>
-              <text fg={C.dim}>
-                {view === "findings"
-                  ? filter === "all"
-                    ? "No findings — configuration looks healthy."
-                    : `No ${filter} findings. Press f to change the filter.`
-                  : "No variables found."}
-              </text>
-            </box>
-          ) : (
-            listRows.map((row) => row.node)
-          )}
-        </box>
 
-        <box
-          flexGrow={1}
-          height={mainHeight}
-          flexDirection="column"
-          border
-          borderStyle="rounded"
-          borderColor={C.border}
-          title={rightTitle}
-          titleColor={C.dim}
-          backgroundColor={fill(C.panel)}
-        >
-          {shownDetails.length === 0 ? (
-            <box paddingLeft={2} paddingTop={1}>
-              <text fg={C.dim}>
-                {view === "findings" ? "Select a finding on the left." : "Select a variable on the left."}
-              </text>
-            </box>
-          ) : (
-            shownDetails.map((segments, li) => (
-              <box key={li} height={1} paddingLeft={1} paddingRight={1}>
-                <text wrapMode="none" truncate fg={C.text}>
-                  {segments.length === 0 ? (
-                    " "
+          <box width={gap} height={mainHeight} backgroundColor={fill(C.bg)} />
+
+          <box
+            width={rightWidth}
+            height={mainHeight}
+            flexDirection="column"
+            border
+            borderStyle={borderMode}
+            borderColor={C.border}
+            title={rightTitle}
+            titleColor={C.dim}
+            backgroundColor={fill(C.panel)}
+          >
+            {visibleDetail.length === 0 ? (
+              <box
+                flexGrow={1}
+                flexDirection="column"
+                alignItems="center"
+                justifyContent="center"
+                paddingLeft={2}
+                paddingRight={2}
+              >
+                <text fg={C.text}>
+                  {view === "findings" ? "Select a finding" : "Select a variable"}
+                </text>
+                <text fg={C.dim}>Use ↑↓ or j k to move.</text>
+              </box>
+            ) : (
+              visibleDetail.map((segments, index) => (
+                <box key={index} height={1} paddingLeft={2} paddingRight={2}>
+                  <text wrapMode="none" truncate fg={C.text}>
+                    {segments.length === 0
+                      ? " "
+                      : segments.map((segment, si) => (
+                          <span key={si} fg={segment.color ?? C.text}>
+                            {segment.text}
+                          </span>
+                        ))}
+                  </text>
+                </box>
+              ))
+            )}
+            {detailOverflow ? (
+              <box height={1} paddingLeft={2} paddingRight={2}>
+                <text fg={C.faint}>… {overflowCount} more lines</text>
+              </box>
+            ) : null}
+            {dialog ? (
+              <box height={1} justifyContent="flex-end" paddingLeft={2} paddingRight={2}>
+                <text wrapMode="none" truncate>
+                  {dialog.busy ? (
+                    <span fg={C.yellow}>Applying…</span>
                   ) : (
-                    segments.map((seg, si) => (
-                      <span key={si} fg={seg.color ?? C.text}>
-                        {seg.text}
-                      </span>
-                    ))
+                    <>
+                      <span fg={C.green}>[y]</span>
+                      <span fg={C.text}> Apply{"   "}</span>
+                      <span fg={C.red}>[n]</span>
+                      <span fg={C.text}> Cancel</span>
+                    </>
                   )}
                 </text>
               </box>
-            ))
-          )}
-          {detailOverflow ? (
-            <box height={1} paddingLeft={1}>
-              <text fg={C.faint}>… more lines not shown</text>
-            </box>
-          ) : null}
-          {dialog ? (
-            <box flexGrow={1} justifyContent="flex-end" paddingLeft={1} paddingRight={1}>
-              <text wrapMode="none" truncate>
-                {dialog.busy ? (
-                  <span fg={C.yellow}>Applying…</span>
-                ) : (
-                  <>
-                    <span fg={C.green}>[y]</span>
-                    <span fg={C.text}> apply   </span>
-                    <span fg={C.red}>[n]</span>
-                    <span fg={C.text}> cancel</span>
-                  </>
-                )}
-              </text>
-            </box>
-          ) : null}
+            ) : null}
+          </box>
         </box>
-      </box>
+      )}
 
-      <box height={1} flexDirection="row" backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
-        <text wrapMode="none" truncate fg={C.dim}>
-          {cut(footerKeys, Math.max(10, width - footerStatus.length - 3))}
-        </text>
-        <box flexGrow={1} />
-        <text wrapMode="none" truncate fg={C.faint}>
-          {footerStatus}
-        </text>
-      </box>
+      <FooterBar colors={C} fill={fill} hints={hints} status={status} />
     </box>
   );
 }

@@ -28,6 +28,7 @@ const loaded = loadAppConfig({ path: args.config });
 const ui = applyUiOverrides(loaded.config.ui, {
   theme: args.theme,
   background: args.background,
+  border: args.border,
 });
 const root = resolve(args.root);
 
