@@ -142,11 +142,12 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   has display-width aware `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use
   them, not `.length`, for layout math). `index.tsx` owns renderer/client lifecycle;
   `args.ts` parses `--theme`, `--[no-]background`, `--border`, `--config`, `--help`.
-- Views: `overview` (landing dashboard laid out as a 2×2 grid of separate small
-  bordered windows: Findings, Files, Rules, and Source coverage + Severity; each
-  window has its own title/border, respects the rounded/straight border setting,
-  uses height-aware budgets and shows "… more · press N" hints), `findings`, `files`,
-  `variables`, `rules`. `1–5` jump
+- Views: `overview` (landing dashboard laid out as a 3×2 grid of separate small
+  bordered windows: Findings (with severity counts), Files, Variables (presence
+  matrix), Rules, Search and Source coverage; each window has its own title/border,
+  respects the rounded/straight border setting, uses height-aware budgets and shows
+  "… more · press N" hints; coverage switches to a compact 2-column layout when
+  short), `findings`, `files`, `variables`, `rules`. `1–5` jump
   directly, `Tab` / `Shift+Tab` cycle. Each list supports `/` search (live while
   typing, Enter applies), `o` sort cycle, `f` severity filter, `Esc` clears all
   filters; filters are shown on the right of `TabsBar`.
@@ -166,9 +167,15 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `?` opens rule help when a finding/rule/variable-with-findings is selected and
   falls back to keyboard shortcuts, `F1` always opens shortcuts. Keep the footer, help overlay
   and palette commands in sync.
+- Chrome stays uncluttered: the header has only brand/version, project path and live
+  indicator; tabs have no counters; temporary notices are shown in the footer's left
+  side (replacing key hints until dismissed) rather than in a top summary bar.
+- Search is a real window (`SearchPanel`): embedded in Overview as a live window
+  (input, match counts across views, hints) and shown as its own bordered window
+  above the list when `/` is pressed in other views. It never replaces the tabs.
 - Theme/background/border switches outside Settings are session-only; persistence is
   the config file.
-- Minimum supported grid is 64 × 18 cells; below that the TUI shows a polite
+- Minimum supported grid is 64 × 24 cells; below that the TUI shows a polite
   "Terminal too small" screen and recovers on resize. All screens (loading, error,
   empty, help, fix dialog) have designed states.
 - Headless TUI tests live in `packages/tui/test/app.test.tsx` and use

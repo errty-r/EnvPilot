@@ -57,10 +57,12 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   Minimum supported grid is 64 × 18; below that the TUI shows a "Terminal too small"
   screen. The `?` overlay lists all shortcuts; keep it in sync when adding keys.
 - The Overview dashboard (`OverviewPanel` in `components.tsx`, model from
-  `buildOverview` in `lib/views.ts`) is a 2×2 grid of separate small bordered
-  windows (Findings, Files, Rules, Source coverage + Severity), each using the
-  configured border style and height-aware row budgets — keep them as distinct
-  windows rather than one-column sections. The command
+  `buildOverview` in `lib/views.ts`) is a 3×2 grid of separate small bordered
+  windows (Findings, Files, Variables, Rules, Search, Source coverage), each using
+  the configured border style and height-aware row budgets — keep them as distinct
+  windows rather than one-column sections. Search uses `SearchPanel` both embedded
+  in Overview and as its own window above list views when `/` is active. Keep chrome
+  slim: no summary bar or counters in tabs; temporary notices go to the footer. The command
   palette must stay short: themes are selected in the Settings overlay, never as
   one palette command per theme.
 - TUI layout math uses `packages/tui/src/lib/text.ts` (`truncate`, `padEnd`,
