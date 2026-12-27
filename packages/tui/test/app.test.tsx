@@ -1,9 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act } from "react";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { CliRenderEvents } from "@opentui/core";
 import { testRender } from "@opentui/react/test-utils";
-import type { AnalysisResult, EngineClient, Fix, FixApplyResult, VariableReport } from "@envpilot/engine";
+import type {
+  AnalysisResult,
+  EngineClient,
+  Finding,
+  Fix,
+  FixApplyResult,
+  IgnoreResult,
+  RuleInfo,
+  Summary,
+  VariableReport,
+} from "@envpilot/engine";
 import type { TerminalPalette, UiConfig } from "@envpilot/config";
 import { App } from "../src/app";
 
@@ -14,12 +26,46 @@ const lightPalette: TerminalPalette = {
   defaultForeground: "#1f2328",
   palette: ["#ffffff", "#cf222e", "#116329", "#9a6700", "#0969da", "#8250df", "#1b7c83", "#1f2328"],
 };
-
 const darkPalette: TerminalPalette = {
   defaultBackground: "#101820",
   defaultForeground: "#e6edf3",
   palette: ["#101820", "#ff5555", "#50fa7b", "#f1fa8c", "#6272a4", "#ff79c6", "#8be9fd", "#f8f8f2"],
 };
+
+const RULE_CATALOG: RuleInfo[] = [
+  {
+    id: "invalid-format",
+    title: "Invalid value format",
+    description: "A value does not match the variable's type.",
+    category: "types",
+    defaultSeverity: "error",
+    hint: "Fix the value or override the type in envpilot.toml.",
+  },
+  {
+    id: "missing-local",
+    title: "Missing locally",
+    description: "A used variable is declared in .env.example but is not set in local env files.",
+    category: "env",
+    defaultSeverity: "warning",
+    hint: "Copy the variable into .env.local and set a value.",
+  },
+  {
+    id: "weak-default",
+    title: "Weak default secret",
+    description: "A secret-named variable has a guessable default.",
+    category: "security",
+    defaultSeverity: "warning",
+    hint: "Use a strong unique value.",
+  },
+  {
+    id: "missing-example",
+    title: "Missing from .env.example",
+    description: "A variable is used but not declared in the example file.",
+    category: "env",
+    defaultSeverity: "warning",
+    hint: "Add the variable to .env.example.",
+  },
+];
 
 const addFix: Fix = {
   id: "fix-add-node-env",
@@ -30,61 +76,80 @@ const addFix: Fix = {
   edits: [{ start: 0, end: 0, newText: "NODE_ENV=development\n" }],
 };
 
-function variable(name: string, presence: VariableReport["presence"], type: VariableReport["valueType"]): VariableReport {
+function variable(
+  name: string,
+  presence: VariableReport["presence"],
+  type: VariableReport["valueType"],
+): VariableReport {
   return {
     name,
     valueType: type,
     typeSource: "inferred",
     occurrences: [
-      { file: ".env.example", line: 1, column: 1, source: "example", envFile: "example", value: "3000", valueState: "value", secret: false },
+      {
+        file: ".env.example",
+        line: 1,
+        column: 1,
+        source: "example",
+        envFile: "example",
+        value: "3000",
+        valueState: "value",
+        secret: false,
+      },
     ],
     reads: [{ file: "src/app.ts", line: 1, column: 10, source: "process.env" }],
     presence,
   };
 }
 
-function sampleResult(): AnalysisResult {
+const baseFindings: Finding[] = [
+  {
+    rule: "invalid-format",
+    severity: "error",
+    message: "`PORT` is not a valid port: expected a port number between 1 and 65535",
+    hint: "Fix the value or override the inferred type in envpilot.toml",
+    variable: "PORT",
+    file: ".env.local",
+    line: 1,
+    column: 1,
+    source: "env",
+  },
+  {
+    rule: "missing-local",
+    severity: "warning",
+    message: "`NODE_ENV` is declared in .env.example but not set in local env files",
+    hint: "Copy it into .env.local and fill in a value",
+    variable: "NODE_ENV",
+    file: ".env.example",
+    line: 4,
+    column: 1,
+    source: "example",
+    fixId: addFix.id,
+  },
+];
+
+function buildResult(findings: Finding[] = baseFindings, fixes: Fix[] = [addFix]): AnalysisResult {
+  const count = (severity: Finding["severity"]) => findings.filter((f) => f.severity === severity).length;
+  const summary: Summary = {
+    errors: count("error"),
+    warnings: count("warning"),
+    infos: count("info"),
+    variables: 3,
+    files: 2,
+    reads: 3,
+    fixes: fixes.length,
+    dynamicAccess: 0,
+  };
   return {
     protocolVersion: 1,
     engineVersion: "0.1.0",
     root: fixtureRoot,
-    summary: {
-      errors: 1,
-      warnings: 1,
-      infos: 0,
-      variables: 3,
-      files: 2,
-      reads: 3,
-      fixes: 1,
-      dynamicAccess: 0,
-    },
-    findings: [
-      {
-        rule: "missing-local",
-        severity: "warning",
-        message: "`NODE_ENV` is declared in .env.example but not set in local env files",
-        hint: "Copy it into .env.local and fill in a value",
-        variable: "NODE_ENV",
-        file: ".env.example",
-        line: 4,
-        column: 1,
-        source: "example",
-        fixId: addFix.id,
-      },
-      {
-        rule: "invalid-format",
-        severity: "error",
-        message: "`PORT` is not a valid port: expected a port number between 1 and 65535",
-        hint: "Fix the value or override the inferred type in envpilot.toml",
-        variable: "PORT",
-        file: ".env.local",
-        line: 1,
-        column: 1,
-        source: "env",
-      },
-    ],
+    summary,
+    findings,
     variables: [
-      variable("NODE_ENV", { example: true, local: false, ci: false, compose: false, code: true }, { enum: ["development", "test", "production"] }),
+      variable("NODE_ENV", { example: true, local: false, ci: false, compose: false, code: true }, {
+        enum: ["development", "test", "production"],
+      }),
       variable("PORT", { example: true, local: true, ci: false, compose: false, code: true }, "port"),
       variable("UNUSED_KEY", { example: true, local: false, ci: false, compose: false, code: false }, "string"),
     ],
@@ -92,7 +157,7 @@ function sampleResult(): AnalysisResult {
       { path: ".env.example", kind: "dotenv-example", gitIgnored: false, gitTracked: true },
       { path: ".env.local", kind: "dotenv-local", gitIgnored: true, gitTracked: false },
     ],
-    fixes: [addFix],
+    fixes,
     dynamicAccess: [],
   };
 }
@@ -100,6 +165,7 @@ function sampleResult(): AnalysisResult {
 class FakeClient {
   result: AnalysisResult;
   applied: Array<{ root: string; ids: string[]; backup: boolean }> = [];
+  ignored: Array<{ root: string; rule: string; variable?: string }> = [];
   watchers = new Set<(payload: unknown) => void>();
   analyzeError: Error | null = null;
   applyError: Error | null = null;
@@ -108,7 +174,12 @@ class FakeClient {
     this.result = result;
   }
 
-  initialize = async () => ({ protocolVersion: 1, engineVersion: "0.1.0", capabilities: { watch: true, fixApply: true } });
+  initialize = async () => ({
+    protocolVersion: 1,
+    engineVersion: "0.1.0",
+    capabilities: { watch: true, fixApply: true },
+  });
+  rules = async () => RULE_CATALOG;
   analyze = async () => {
     if (this.analyzeError) throw this.analyzeError;
     return this.result;
@@ -121,15 +192,29 @@ class FakeClient {
   applyFixes = async (root: string, ids: string[], backup: boolean): Promise<FixApplyResult> => {
     this.applied.push({ root, ids, backup });
     if (this.applyError) throw this.applyError;
-    const next: AnalysisResult = {
-      ...this.result,
-      findings: this.result.findings.filter((f) => !ids.includes(f.fixId ?? "")),
-      fixes: this.result.fixes.filter((f) => !ids.includes(f.id)),
-      summary: { ...this.result.summary, warnings: 0, fixes: 0 },
-    };
+    const next = buildResult(
+      this.result.findings.filter((f) => !ids.includes(f.fixId ?? "")),
+      this.result.fixes.filter((f) => !ids.includes(f.id)),
+    );
     this.result = next;
     return {
       outcome: { applied: ids.length, files: [".env.local"], backupDir: "/tmp/envpilot-backup", errors: [] },
+      result: next,
+    };
+  };
+  ignoreRule = async (root: string, rule: string, variable?: string): Promise<IgnoreResult> => {
+    this.ignored.push({ root, rule, variable });
+    const next = buildResult(
+      this.result.findings.filter(
+        (f) => !(f.rule === rule && (variable === undefined || f.variable === variable)),
+      ),
+      this.result.fixes,
+    );
+    this.result = next;
+    return {
+      file: "envpilot.toml",
+      entry: variable ? `${rule}:${variable}` : rule,
+      added: true,
       result: next,
     };
   };
@@ -141,10 +226,14 @@ class FakeClient {
 
 type Setup = Awaited<ReturnType<typeof testRender>>;
 const setups: Setup[] = [];
+const tempDirs: string[] = [];
 
 afterEach(async () => {
   for (const setup of setups.splice(0)) {
     await setup.dispose();
+  }
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -153,10 +242,11 @@ interface RenderOptions {
   height?: number;
   ui?: Partial<UiConfig>;
   result?: AnalysisResult;
+  configPath?: string;
 }
 
 async function renderApp(options: RenderOptions = {}) {
-  const fake = new FakeClient(options.result ?? sampleResult());
+  const fake = new FakeClient(options.result ?? buildResult());
   const ui: UiConfig = {
     theme: "midnight",
     background: true,
@@ -168,113 +258,149 @@ async function renderApp(options: RenderOptions = {}) {
       root={fixtureRoot}
       client={fake as unknown as EngineClient}
       initialUi={ui}
-      configPath="/tmp/envpilot-config.toml"
+      configPath={options.configPath ?? "/tmp/envpilot-config.toml"}
       warnings={[]}
       onQuit={() => {}}
     />,
-    { width: options.width ?? 100, height: options.height ?? 30 },
+    { width: options.width ?? 100, height: options.height ?? 32 },
   );
   setups.push(setup);
   return { setup, fake };
 }
 
 async function waitForText(setup: Setup, text: string): Promise<string> {
-  // Let React flush updates triggered by key presses (the test renderer does not
-  // wrap them in act), then check the current frame before waiting for a new one.
-  await Bun.sleep(25);
+  await Bun.sleep(30);
   const current = setup.captureCharFrame();
   if (current.includes(text)) return current;
   return setup.waitForFrame((frame) => frame.includes(text));
 }
 
-describe("EnvPilot TUI", () => {
-  test("renders a polished English overview with summary, findings and footer", async () => {
+async function goToFindings(setup: Setup): Promise<string> {
+  setup.mockInput.pressKey("2");
+  return waitForText(setup, "Findings · 2");
+}
+
+describe("EnvPilot TUI shell", () => {
+  test("lands on the Overview dashboard with summary, tabs and footer", async () => {
     const { setup } = await renderApp();
-    const frame = await waitForText(setup, "Findings · 2");
+    const frame = await waitForText(setup, "Source coverage");
     expect(frame).toContain("◆ EnvPilot");
     expect(frame).toContain("v0.1.0");
+    expect(frame).toContain("Overview");
+    expect(frame).toContain("Findings 2");
+    expect(frame).toContain("Files 2");
+    expect(frame).toContain("Variables 3");
+    expect(frame).toContain("Rules 4");
     expect(frame).toContain("1 error");
     expect(frame).toContain("1 warning");
     expect(frame).toContain("0 infos");
-    expect(frame).toContain("3 variables");
-    expect(frame).toContain("2 files");
-    expect(frame).toContain("1 fix");
-    expect(frame).toContain("invalid-format");
-    expect(frame).toContain("NODE_ENV");
-    expect(frame).toContain("RULE");
-    expect(frame).toContain("VARIABLE");
-    expect(frame).toContain("LOCATION");
-    expect(frame).toContain("Finding");
-    expect(frame).toContain("Add `NODE_ENV` to .env.local");
-    expect(frame).toMatch(/[╭┌]/);
+    expect(frame).toContain("Severity");
+    expect(frame).toContain("Top rules");
+    expect(frame).toContain("Files with findings");
+    expect(frame).toContain("Source coverage");
+    expect(frame).toContain(".env.example");
     expect(frame).toContain("↑↓ move");
+    expect(frame).toContain(": commands");
     expect(frame).toContain("? help");
     expect(frame).toContain("Midnight · rounded · bg on");
     expect(frame).not.toMatch(/[А-Яа-яЁё]/);
   });
 
+  test("number keys and Tab switch between all five views", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+
+    setup.mockInput.pressKey("3");
+    const files = await waitForText(setup, "Files · 2");
+    expect(files).toContain("FILE");
+    expect(files).toContain("FINDINGS");
+    expect(files).toContain("Kind");
+    expect(files).toContain("dotenv-example");
+
+    setup.mockInput.pressKey("5");
+    const rules = await waitForText(setup, "Rules · 4");
+    expect(rules).toContain("RULE");
+    expect(rules).toContain("COUNT");
+    expect(rules).toContain("missing-local");
+    expect(rules).toContain("Invalid value format");
+
+    setup.mockInput.pressKey("4");
+    const variables = await waitForText(setup, "Variables · 3");
+    expect(variables).toContain("EX LC CI CM CD");
+    expect(variables).toContain("NODE_ENV");
+    expect(variables).toContain("Presence:");
+    expect(variables).toContain("Declarations (1)");
+
+    // Tab follows VIEWS order: overview -> findings -> files -> variables -> rules.
+    setup.mockInput.pressTab();
+    const rulesAgain = await waitForText(setup, "Rules · 4");
+    expect(rulesAgain).toContain("missing-local");
+    setup.mockInput.pressTab();
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressTab();
+    const findings = await waitForText(setup, "Findings · 2");
+    expect(findings).toContain("invalid-format");
+    expect(findings).toContain("missing-local");
+    setup.mockInput.pressTab();
+    await waitForText(setup, "Files · 2");
+    setup.mockInput.pressTab();
+    await waitForText(setup, "Variables · 3");
+  });
+
   test("uses rounded borders by default and straight borders when configured", async () => {
     const rounded = await renderApp({ ui: { border: "rounded" } });
-    const roundedFrame = await waitForText(rounded.setup, "Findings · 2");
+    const roundedFrame = await waitForText(rounded.setup, "Source coverage");
     expect(roundedFrame).toContain("╭");
-    expect(roundedFrame).toContain("╮");
     expect(roundedFrame).not.toContain("┌");
 
     const straight = await renderApp({ ui: { border: "straight" } });
-    const straightFrame = await waitForText(straight.setup, "Findings · 2");
+    const straightFrame = await waitForText(straight.setup, "Source coverage");
     expect(straightFrame).toContain("┌");
-    expect(straightFrame).toContain("┐");
     expect(straightFrame).not.toContain("╭");
     expect(straightFrame).toContain("Midnight · straight · bg on");
   });
 
   test("s toggles border style and b toggles background", async () => {
     const { setup } = await renderApp();
-    await waitForText(setup, "Findings · 2");
+    await waitForText(setup, "Source coverage");
+
     setup.mockInput.pressKey("s");
     const straight = await waitForText(setup, "Border: straight");
     expect(straight).toContain("┌");
     expect(straight).toContain("Midnight · straight · bg on");
 
-    setup.mockInput.pressKey("s");
-    const rounded = await waitForText(setup, "Midnight · rounded");
-    expect(rounded).toContain("╭");
-
     setup.mockInput.pressKey("b");
     const transparent = await waitForText(setup, "Background: off (transparent terminal)");
-    expect(transparent).toContain("Midnight · rounded · bg off");
+    expect(transparent).toContain("Midnight · straight · bg off");
   });
 
-  test("t switches to the next theme and shows it in the footer", async () => {
+  test("t cycles to the next theme and shows it in the footer", async () => {
     const { setup } = await renderApp({ ui: { theme: "system" } });
-    await waitForText(setup, "Findings · 2");
+    await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey("t");
     const frame = await waitForText(setup, "Theme: Midnight");
     expect(frame).toContain("Midnight · rounded · bg on");
   });
 
-  test("help overlay lists shortcuts and closes with Escape", async () => {
+  test("F1 opens keyboard shortcuts and Escape closes them", async () => {
     const { setup } = await renderApp();
-    await waitForText(setup, "Findings · 2");
-    setup.mockInput.pressKey("?");
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey("F1");
     const help = await waitForText(setup, "Keyboard shortcuts");
+    expect(help).toContain("Switch view");
+    expect(help).toContain("Cycle severity filter");
+    expect(help).toContain("Open fix confirmation");
+    expect(help).toContain("Command palette");
     expect(help).toContain("Next theme");
     expect(help).toContain("Toggle background");
     expect(help).toContain("Toggle border style");
-    expect(help).toContain("Open fix confirmation");
-    expect(help).toContain("Switch view");
-    expect(help).toContain("Cycle severity filter");
     expect(help).toContain("close help");
 
     setup.mockInput.pressEscape();
-    await Bun.sleep(25);
-    const afterEscape = setup.captureCharFrame();
-    const back = afterEscape.includes("Findings · 2") && !afterEscape.includes("Keyboard shortcuts")
-      ? afterEscape
-      : await setup.waitForFrame(
-          (frame) => frame.includes("Findings · 2") && !frame.includes("Keyboard shortcuts"),
-        );
-    expect(back).not.toContain("Keyboard shortcuts");
+    await Bun.sleep(30);
+    const after = setup.captureCharFrame();
+    expect(after).not.toContain("Keyboard shortcuts");
+    expect(after).toContain("Source coverage");
   });
 
   test("shows a minimum-size message and recovers after resize", async () => {
@@ -283,15 +409,14 @@ describe("EnvPilot TUI", () => {
     expect(small).toContain("at least 64 × 18");
     expect(small).toContain("q quit");
 
-    setup.resize(100, 30);
-    const restored = await waitForText(setup, "Findings · 2");
+    setup.resize(100, 32);
+    const restored = await waitForText(setup, "Source coverage");
     expect(restored).not.toContain("Terminal too small");
   });
 
   test("transparent mode paints no cell backgrounds at all", async () => {
     const { setup } = await renderApp({ ui: { background: false } });
-    const frame = await waitForText(setup, "Findings · 2");
-    expect(frame).toContain("Midnight · rounded · bg off");
+    await waitForText(setup, "Source coverage");
     const spans = setup.captureSpans();
     const opaqueBackgrounds = spans.lines
       .flatMap((line) => line.spans)
@@ -301,7 +426,7 @@ describe("EnvPilot TUI", () => {
 
   test("normal mode does paint backgrounds", async () => {
     const { setup } = await renderApp({ ui: { background: true } });
-    await waitForText(setup, "Findings · 2");
+    await waitForText(setup, "Source coverage");
     const spans = setup.captureSpans();
     const opaqueBackgrounds = spans.lines
       .flatMap((line) => line.spans)
@@ -309,9 +434,9 @@ describe("EnvPilot TUI", () => {
     expect(opaqueBackgrounds.length).toBeGreaterThan(0);
   });
 
-  test("system theme follows the terminal palette events", async () => {
+  test("system theme follows terminal palette events", async () => {
     const { setup } = await renderApp({ ui: { theme: "system", background: true } });
-    await waitForText(setup, "Findings · 2");
+    await waitForText(setup, "Source coverage");
 
     await act(async () => {
       setup.renderer.emit(CliRenderEvents.PALETTE, lightPalette);
@@ -319,10 +444,11 @@ describe("EnvPilot TUI", () => {
     const light = await waitForText(setup, "System (light)");
     expect(light).toContain("System (light) · rounded · bg on");
     const lightSpans = setup.captureSpans();
-    const hasWhiteBackground = lightSpans.lines.some((line) =>
-      line.spans.some((span) => span.bg.a > 0.9 && span.bg.r > 0.98 && span.bg.g > 0.98 && span.bg.b > 0.98),
-    );
-    expect(hasWhiteBackground).toBe(true);
+    expect(
+      lightSpans.lines.some((line) =>
+        line.spans.some((span) => span.bg.a > 0.9 && span.bg.r > 0.98 && span.bg.g > 0.98 && span.bg.b > 0.98),
+      ),
+    ).toBe(true);
 
     await act(async () => {
       setup.renderer.emit(CliRenderEvents.PALETTE, darkPalette);
@@ -330,54 +456,18 @@ describe("EnvPilot TUI", () => {
     const dark = await waitForText(setup, "System (dark)");
     expect(dark).toContain("System (dark) · rounded · bg on");
     const darkSpans = setup.captureSpans();
-    const hasTerminalBackground = darkSpans.lines.some((line) =>
-      line.spans.some(
-        (span) => span.bg.a > 0.9 && Math.abs(span.bg.r - 16 / 255) < 0.02 && Math.abs(span.bg.b - 32 / 255) < 0.02,
+    expect(
+      darkSpans.lines.some((line) =>
+        line.spans.some(
+          (span) =>
+            span.bg.a > 0.9 && Math.abs(span.bg.r - 16 / 255) < 0.02 && Math.abs(span.bg.b - 32 / 255) < 0.02,
+        ),
       ),
-    );
-    expect(hasTerminalBackground).toBe(true);
-  });
-
-  test("Tab opens the variables matrix with presence indicators", async () => {
-    const { setup } = await renderApp();
-    await waitForText(setup, "Findings · 2");
-    setup.mockInput.pressTab();
-    const variables = await waitForText(setup, "Variables · 3");
-    expect(variables).toContain("EX LC CI CM CD");
-    expect(variables).toContain("NODE_ENV");
-    expect(variables).toContain("UNUSED_KEY");
-    expect(variables).toContain("Presence:");
-    expect(variables).toContain("Declarations (1)");
-  });
-
-  test("fix confirmation applies the fix and refreshes the view", async () => {
-    const { setup, fake } = await renderApp();
-    await waitForText(setup, "Findings · 2");
-    setup.mockInput.pressEnter();
-    const dialog = await waitForText(setup, "Confirm fix");
-    expect(dialog).toContain("Apply this fix?");
-    expect(dialog).toContain("[y] Apply");
-    expect(dialog).toContain("[n] Cancel");
-
-    setup.mockInput.pressKey("y");
-    const applied = await waitForText(setup, "Applied: .env.local");
-    expect(applied).toContain("backup created");
-    expect(fake.applied).toEqual([{ root: fixtureRoot, ids: [addFix.id], backup: true }]);
-  });
-
-  test("designed empty state when there are no findings", async () => {
-    const empty = sampleResult();
-    empty.findings = [];
-    empty.fixes = [];
-    empty.summary = { ...empty.summary, errors: 0, warnings: 0, fixes: 0 };
-    const { setup } = await renderApp({ result: empty });
-    const frame = await waitForText(setup, "No findings");
-    expect(frame).toContain("Configuration looks healthy");
-    expect(frame).toContain("Findings · 0");
+    ).toBe(true);
   });
 
   test("designed error state when the engine cannot start", async () => {
-    const fake = new FakeClient(sampleResult());
+    const fake = new FakeClient(buildResult());
     fake.analyzeError = new Error("engine exploded");
     const setup = await testRender(
       <App
@@ -388,12 +478,329 @@ describe("EnvPilot TUI", () => {
         warnings={[]}
         onQuit={() => {}}
       />,
-      { width: 100, height: 30 },
+      { width: 100, height: 32 },
     );
     setups.push(setup);
     const frame = await waitForText(setup, "Could not start the analysis engine");
     expect(frame).toContain("engine exploded");
     expect(frame).toContain("r retry");
     expect(frame).toContain("q quit");
+  });
+});
+
+describe("views: files, rules and variable filtering", () => {
+  test("Files view shows metadata, counts and Enter jumps to filtered findings", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey("3");
+    const files = await waitForText(setup, "Files · 2");
+    expect(files).toContain("Kind");
+    expect(files).toContain("dotenv-example");
+    expect(files).toContain("Findings (1)");
+
+    setup.mockInput.pressKey("j");
+    const local = await waitForText(setup, "dotenv-local");
+    expect(local).toContain("Git");
+    expect(local).toContain("ignored");
+
+    setup.mockInput.pressEnter();
+    await Bun.sleep(30);
+    const findings = setup.captureCharFrame().includes("Findings · 1")
+      ? setup.captureCharFrame()
+      : await waitForText(setup, "Findings · 1");
+    expect(findings).toContain("invalid-format");
+    expect(findings).toContain("file:.env.local");
+
+    setup.mockInput.pressEscape();
+    const cleared = await waitForText(setup, "Findings · 2");
+    expect(cleared).not.toContain("file:.env.local");
+  });
+
+  test("Rules view lists catalog rules, shows docs and Enter filters findings", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey("5");
+    const rules = await waitForText(setup, "Rules · 4");
+    expect(rules).toContain("missing-local");
+    expect(rules).toContain("weak-default");
+    expect(rules).toContain("Occurs");
+    expect(rules).toContain("Configuration");
+
+    setup.mockInput.pressEnter();
+    await Bun.sleep(30);
+    const findings = setup.captureCharFrame().includes("Findings · 1")
+      ? setup.captureCharFrame()
+      : await waitForText(setup, "Findings · 1");
+    expect(findings).toContain("rule:invalid-format");
+    expect(findings).toContain("invalid-format");
+  });
+
+  test("question mark opens rule help from rules.list and closes with Escape", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey("2");
+    await waitForText(setup, "Findings · 2");
+    setup.mockInput.pressKey("?");
+    const help = await waitForText(setup, "Rule help");
+    expect(help).toContain("Invalid value format");
+    expect(help).toContain("types");
+    expect(help).toContain("default severity: error");
+    expect(help).toContain("A value does not match the variable's type.");
+    expect(help).toContain('ignore = ["invalid-format"]');
+    expect(help).toContain("close rule help");
+
+    setup.mockInput.pressEscape();
+    await Bun.sleep(30);
+    expect(setup.captureCharFrame()).not.toContain("Rule help");
+  });
+
+  test("slash opens live search; Enter applies and Escape clears filters", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    await goToFindings(setup);
+
+    setup.mockInput.pressKey("/");
+    await waitForText(setup, "Search:");
+    await setup.mockInput.typeText("port");
+    const filtered = await waitForText(setup, "Findings · 1");
+    expect(filtered).toContain("Search: port");
+    expect(filtered).toContain("invalid-format");
+
+    setup.mockInput.pressEnter();
+    const applied = await waitForText(setup, 'search:"port"');
+    expect(applied).toContain("Findings · 1");
+    expect(applied).toContain("invalid-format");
+
+    setup.mockInput.pressEscape();
+    const cleared = await waitForText(setup, "Filters cleared");
+    expect(cleared).toContain("Findings · 2");
+  });
+
+  test("f cycles severity filter and o cycles sort order", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    await goToFindings(setup);
+
+    // Default sort is severity: the error comes first and has no automatic fix.
+    setup.mockInput.pressEnter();
+    const firstIsError = await waitForText(setup, "No automatic fix for this finding");
+    expect(firstIsError).not.toContain("Confirm fix");
+
+    setup.mockInput.pressKey("o");
+    const sorted = await waitForText(setup, "Sort: file");
+    expect(sorted).toContain("sort:file");
+
+    setup.mockInput.pressKey("o");
+    await waitForText(setup, "Sort: rule");
+
+    setup.mockInput.pressKey("f");
+    const errorsOnly = await waitForText(setup, "Findings · 1 · error");
+    expect(errorsOnly).toContain("severity:error");
+
+    setup.mockInput.pressKey("f");
+    const warningsOnly = await waitForText(setup, "Findings · 1 · warning");
+    expect(warningsOnly).toContain("severity:warning");
+  });
+});
+
+describe("command palette", () => {
+  test("colon opens the palette and filters commands while typing", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey(":");
+    const palette = await waitForText(setup, "Command palette");
+    expect(palette).toContain("Go to Overview");
+    expect(palette).toContain("Open settings & theme picker");
+    expect(palette).toContain("Theme: Tokyo Night");
+
+    await setup.mockInput.typeText("files");
+    const filtered = await waitForText(setup, "Go to Files");
+    expect(filtered).not.toContain("Open settings & theme picker");
+
+    setup.mockInput.pressEnter();
+    const files = await waitForText(setup, "Files · 2");
+    expect(files).not.toContain("Command palette");
+  });
+
+  test("Ctrl+P opens the palette and Escape closes it", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey("p", { ctrl: true });
+    const palette = await waitForText(setup, "Command palette");
+    expect(palette).toContain("Go to Findings");
+    setup.mockInput.pressEscape();
+    await Bun.sleep(30);
+    expect(setup.captureCharFrame()).not.toContain("Command palette");
+  });
+
+  test("arrow keys select palette commands", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey(":");
+    await waitForText(setup, "Command palette");
+    // Second command is "Go to Findings".
+    setup.mockInput.pressArrow("down");
+    setup.mockInput.pressEnter();
+    const findings = await waitForText(setup, "Findings · 2");
+    expect(findings).toContain("invalid-format");
+  });
+});
+
+describe("settings and themes", () => {
+  test("settings overlay previews themes live, changes border/background and saves to TOML with s", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "envpilot-tui-settings-"));
+    tempDirs.push(dir);
+    const configPath = join(dir, "config.toml");
+    const { setup } = await renderApp({ ui: { theme: "midnight" }, configPath });
+    await waitForText(setup, "Source coverage");
+
+    setup.mockInput.pressKey(":");
+    await waitForText(setup, "Command palette");
+    await setup.mockInput.typeText("settings");
+    await waitForText(setup, "Open settings & theme picker");
+    setup.mockInput.pressEnter();
+    const settings = await waitForText(setup, "Settings · Theme picker");
+    expect(settings).toContain("Theme");
+    expect(settings).toContain("Border");
+    expect(settings).toContain("Background");
+    expect(settings).toContain("←→ change");
+    expect(settings).toContain("s save");
+
+    // Move to the next theme: Midnight -> Dawn, applied live.
+    setup.mockInput.pressArrow("right");
+    const dawn = await waitForText(setup, "Dawn");
+    expect(dawn).toContain("Dawn");
+    const spans = setup.captureSpans();
+    expect(
+      spans.lines.some((line) =>
+        line.spans.some(
+          (span) =>
+            span.bg.a > 0.9 &&
+            Math.abs(span.bg.r - 0xf6 / 255) < 0.02 &&
+            Math.abs(span.bg.g - 0xf7 / 255) < 0.02 &&
+            Math.abs(span.bg.b - 0xf9 / 255) < 0.02,
+        ),
+      ),
+    ).toBe(true);
+
+    setup.mockInput.pressArrow("down");
+    setup.mockInput.pressArrow("right");
+    await waitForText(setup, "‹ straight ›");
+    setup.mockInput.pressArrow("down");
+    setup.mockInput.pressArrow("right");
+    await waitForText(setup, "‹ off ›");
+
+    setup.mockInput.pressKey("s");
+    const saved = await waitForText(setup, "Saved settings to");
+    expect(saved).not.toContain("Settings · Theme picker");
+    const toml = readFileSync(configPath, "utf8");
+    expect(toml).toContain('theme = "dawn"');
+    expect(toml).toContain("background = false");
+    expect(toml).toContain('border = "straight"');
+  });
+
+  test("Escape in settings reverts the live preview", async () => {
+    const { setup } = await renderApp({ ui: { theme: "midnight", border: "rounded", background: true } });
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey(":");
+    await waitForText(setup, "Command palette");
+    await setup.mockInput.typeText("settings");
+    await waitForText(setup, "Open settings & theme picker");
+    setup.mockInput.pressEnter();
+    await waitForText(setup, "Settings · Theme picker");
+    setup.mockInput.pressArrow("right");
+    await waitForText(setup, "Dawn");
+    setup.mockInput.pressEscape();
+    const back = await waitForText(setup, "Midnight · rounded · bg on");
+    expect(back).not.toContain("Settings · Theme picker");
+  });
+
+  test("palette lists direct theme commands", async () => {
+    const { setup } = await renderApp({ ui: { theme: "midnight" } });
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey(":");
+    await waitForText(setup, "Command palette");
+    await setup.mockInput.typeText("theme: dracula");
+    const dracula = await waitForText(setup, "Theme: Dracula");
+    expect(dracula).toContain("Theme: Dracula");
+    setup.mockInput.pressEnter();
+    const applied = await waitForText(setup, "Dracula · rounded · bg on");
+    expect(applied).toContain("Theme: Dracula");
+  });
+});
+
+describe("fixes and context actions", () => {
+  test("single fix confirmation applies the fix and refreshes the view", async () => {
+    const { setup, fake } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    await goToFindings(setup);
+    setup.mockInput.pressKey("j");
+    setup.mockInput.pressEnter();
+    const dialog = await waitForText(setup, "Confirm fix");
+    expect(dialog).toContain("Apply this fix?");
+    expect(dialog).toContain("[y] Apply");
+    expect(dialog).toContain("[n] Cancel");
+    expect(dialog).toContain("Add `NODE_ENV` to .env.local");
+
+    setup.mockInput.pressKey("y");
+    const applied = await waitForText(setup, "Applied: .env.local");
+    expect(applied).toContain("backup created");
+    expect(fake.applied).toEqual([{ root: fixtureRoot, ids: [addFix.id], backup: true }]);
+  });
+
+  test("a opens bulk confirmation for all safe fixes and applies them", async () => {
+    const { setup, fake } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    await goToFindings(setup);
+    setup.mockInput.pressKey("a");
+    const confirm = await waitForText(setup, "Apply 1 fix?");
+    expect(confirm).toContain("Add `NODE_ENV` to .env.local");
+    expect(confirm).toContain("A backup of every modified file is created before writing.");
+    expect(confirm).toContain("[y] Apply");
+
+    setup.mockInput.pressKey("y");
+    const applied = await waitForText(setup, "Applied 1 fix");
+    expect(applied).toContain("Applied 1 fix");
+    expect(fake.applied).toEqual([{ root: fixtureRoot, ids: [addFix.id], backup: true }]);
+  });
+
+  test("Space selects a fix and shows selection state", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    await goToFindings(setup);
+    setup.mockInput.pressKey("j");
+    setup.mockInput.pressKey(" ");
+    const selected = await waitForText(setup, "1 fix selected");
+    expect(selected).toContain("1 fix selected — press a to apply");
+    setup.mockInput.pressKey(" ");
+    await waitForText(setup, "Fix selection cleared");
+  });
+
+  test("i ignores the selected finding via the engine and refreshes", async () => {
+    const { setup, fake } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    await goToFindings(setup);
+    setup.mockInput.pressKey("i");
+    const ignored = await waitForText(setup, "Ignored invalid-format:PORT in envpilot.toml");
+    expect(ignored).toContain("Findings · 1");
+    expect(fake.ignored).toEqual([{ root: fixtureRoot, rule: "invalid-format", variable: "PORT" }]);
+  });
+
+  test("e on a view without a file explains that nothing can be opened", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey("e");
+    const frame = await waitForText(setup, "Nothing to open here");
+    expect(frame).toContain("Nothing to open here");
+  });
+
+  test("designed empty state when there are no findings", async () => {
+    const empty = buildResult([], []);
+    const { setup } = await renderApp({ result: empty });
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey("2");
+    const frame = await waitForText(setup, "No findings");
+    expect(frame).toContain("Configuration looks healthy");
+    expect(frame).toContain("Findings · 0");
   });
 });
