@@ -56,6 +56,11 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
 - Border style maps to OpenTUI `"rounded"` / `"single"` via `borderStyleFor()`.
   Minimum supported grid is 64 × 18; below that the TUI shows a "Terminal too small"
   screen. The `?` overlay lists all shortcuts; keep it in sync when adding keys.
+- The Overview dashboard (`OverviewPanel` in `components.tsx`, model from
+  `buildOverview` in `lib/views.ts`) combines Findings, Rules, Files, Source
+  coverage and Severity on one screen with height-aware row budgets. The command
+  palette must stay short: themes are selected in the Settings overlay, never as
+  one palette command per theme.
 - TUI layout math uses `packages/tui/src/lib/text.ts` (`truncate`, `padEnd`,
   `wrapText`, `pluralize`) so CJK/emoji/combining text stays aligned. Headless UI
   tests in `packages/tui/test/app.test.tsx` use `@opentui/react/test-utils` with a

@@ -142,14 +142,18 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   has display-width aware `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use
   them, not `.length`, for layout math). `index.tsx` owns renderer/client lifecycle;
   `args.ts` parses `--theme`, `--[no-]background`, `--border`, `--config`, `--help`.
-- Views: `overview` (landing dashboard: severity bars, top rules, top files, source
-  coverage), `findings`, `files`, `variables`, `rules`. `1–5` jump directly, `Tab` /
-  `Shift+Tab` cycle. Each list supports `/` search (live while typing, Enter
-  applies), `o` sort cycle, `f` severity filter, `Esc` clears all filters; filters
-  are shown on the right of `TabsBar`.
+- Views: `overview` (landing dashboard that combines everything on one screen:
+  Findings with severity counts, Rules with count bars, Files with count bars,
+  Source coverage bars and Severity bars, with height-aware budgets and
+  "… more · press N" hints), `findings`, `files`, `variables`, `rules`. `1–5` jump
+  directly, `Tab` / `Shift+Tab` cycle. Each list supports `/` search (live while
+  typing, Enter applies), `o` sort cycle, `f` severity filter, `Esc` clears all
+  filters; filters are shown on the right of `TabsBar`.
 - Command palette: `:` or `Ctrl+P`; type to filter, ↑↓ choose, Enter run, Esc close.
-  Commands cover views, search, sort, filters, settings/theme picker, every theme,
-  background/border, refresh, bulk fixes, shortcuts, rule help, ignore, editor, quit.
+  Commands cover views, search, sort, filters, settings/theme picker, background/
+  border, refresh, bulk fixes, shortcuts, rule help, ignore, editor, quit. Do **not**
+  add a command per theme: there are many themes, so the palette stays short and
+  themes are chosen only through the Settings overlay's live-preview picker.
 - Settings overlay (palette → "Open settings & theme picker"): Theme / Border /
   Background rows; ←→ previews live (themes re-render immediately); `s` saves to
   `config.toml` via `saveAppConfig`; Enter applies for the session; Esc reverts.
