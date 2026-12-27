@@ -11,6 +11,7 @@ dangerous settings. It can also apply reviewable fixes.
 crates/envpilot-core/     Rust library: parsers, rules, fixes, cache
 crates/envpilot-engine/   Rust binary: `analyze`, `serve` (JSON-RPC over stdio)
 protocol/schema.json      Source of truth for the engine protocol (v1)
+packages/config/          @envpilot/config: theme registry + TOML app settings (shared by CLI and TUI)
 packages/engine/          TS client for the engine + protocol types
 packages/cli/             `envpilot` CLI (commander), compiled with `bun build --compile`
 packages/tui/             OpenTUI + React terminal UI, compiled with `bun build --compile`
@@ -19,9 +20,12 @@ fixtures/                 Small example projects used by tests and manual checks
 .opencode/skills/         Project skills: dev workflow, adding rules, evolving protocol
 ```
 
-Dependency direction is strictly one-way: `core ← engine ← TS clients`.
+Dependency direction is strictly one-way: `core ← engine ← TS clients`,
+`packages/config ← packages/cli` and `packages/config ← packages/tui`.
 The CLI/TUI never parse project configuration themselves — all analysis and file
-writes happen in the Rust engine, reached through `EngineClient`.
+writes happen in the Rust engine, reached through `EngineClient`. `@envpilot/config`
+holds only UI settings, themes and TOML parsing for the user config (no OpenTUI
+imports, so the CLI can list themes without bundling the renderer).
 
 ## Commands
 
@@ -40,7 +44,19 @@ bun run packages/tui/src/index.tsx fixtures/basic                   # run TUI fr
 
 `scripts/build.ts` copies `envpilot`, `envpilot-tui` and `envpilot-engine` into `dist/`.
 Compiled binaries look for the engine next to themselves; `ENVPILOT_ENGINE` and
-`ENVPILOT_TUI_BIN` override binary discovery.
+`ENVPILOT_TUI_BIN` override binary discovery. In a dev checkout the TS client
+prefers `target/debug/envpilot-engine` over `target/release`.
+
+## Configuration files (all TOML)
+
+- **Project analysis config**: `envpilot.toml` in the project root (`required`,
+  `ignore`, `exclude`, `[types]`, `[severity]`). The legacy `envpilot.json` is still
+  read when no TOML exists; `envpilot init` scaffolds the TOML template.
+- **User app config**: `$ENVPILOT_CONFIG`, else
+  `$XDG_CONFIG_HOME/envpilot/config.toml`, else `~/.config/envpilot/config.toml`.
+  Holds `[ui] theme = "system" | <theme-id>` and `background = true | false`.
+  `envpilot config path|init|show` inspects/manages it; `envpilot themes` lists
+  themes. Bad values are reported as warnings and fall back to defaults.
 
 ## Non-negotiable invariants
 
@@ -49,18 +65,22 @@ Compiled binaries look for the engine next to themselves; `ENVPILOT_ENGINE` and
   (`~/.cache/envpilot/<hash>/backups/<timestamp>/`), never inside the project.
 - **Secrets never leak.** Values matching secret names/patterns are masked in
   `AnalysisResult` before it leaves Rust; raw values must not be added to messages,
-  logs or protocol payloads. `envpilot.json` is the only config file we ever create.
+  logs or protocol payloads. `envpilot init` is the only command that creates a
+  project config file, and only on explicit request.
 - **Deterministic output.** Sort findings by severity rank, file, line, column, rule.
   Sort variables by name. Fix ids are content hashes, not counters.
 - **Fail soft.** A malformed dotenv line or YAML file becomes an `invalid-syntax`
-  finding; it must never panic or abort analysis. Rules catch bad config gracefully.
+  finding; a bad user config becomes a warning; it must never panic or abort.
 - **The engine owns analysis.** Keep parsing/rules/fixes in Rust. TS packages only
   format results, drive UI and pass fix ids back.
+- **The interface is English-only.** All CLI help/messages, TUI labels, hints and
+  docs are written in English. Engine messages are English too. Do not reintroduce
+  Russian strings into user-facing output.
 
 ## How the pieces fit
 
-- `core`: `analyze_project(root) -> AnalysisResult` in `src/lib.rs`. Optional config
-  is `envpilot.json` (`crates/envpilot-core/src/config.rs`).
+- `core`: `analyze_project(root) -> AnalysisResult` in `src/lib.rs`. Config loading
+  is `Config::load(root)` in `src/config.rs` (TOML first, JSON fallback).
 - Rules are applied inside `Ctx::run_rules` (`src/lib.rs`). Each finding goes through
   `Ctx::push`, which applies `ignore` and `severity` overrides from config.
 - Fixes are generated in `src/fix.rs` from finding rules and attached via `fix_id`.
@@ -74,6 +94,27 @@ Compiled binaries look for the engine next to themselves; `ENVPILOT_ENGINE` and
 - Protocol changes require updating **all three**: Rust structs (`model.rs`),
   `protocol/schema.json`, `packages/engine/src/protocol.ts`.
 
+## UI and themes
+
+- `packages/config/src/themes.ts` is the single theme registry: many dark and light
+  palettes plus the special `system` theme (`SYSTEM_THEME_ID`). Every theme must
+  define all `ThemeColors` keys as hex values.
+- `system` follows the terminal: `renderer.themeMode` / `waitForThemeMode` /
+  `CliRenderEvents.THEME_MODE`, with `COLORFGBG` and a dark default as fallback
+  (`detectSystemMode` in `packages/config/src/app-config.ts`).
+- Transparency: `background = false` (or `--no-background`) makes the TUI paint no
+  background at all — no `backgroundColor` on bars, panels, rows or the root, and
+  selection is shown with a `▸` marker instead of a highlight fill. The renderer is
+  created with `backgroundColor: "transparent"`; the root box only fills the screen
+  when backgrounds are enabled. Keep this split when adding renderables.
+- `packages/tui/src/app.tsx` holds the whole UI; `index.tsx` owns renderer/client
+  lifecycle; `args.ts` parses `--theme`, `--[no-]background`, `--config`, `--help`.
+  Keys: `↑↓/jk` move, `Tab` switch view, `f` filter, `Enter` fix dialog, `y/n`
+  confirm, `t` next theme, `b` toggle background, `r` refresh, `q` quit. Theme and
+  background switches inside the TUI are session-only; persistence is the config file.
+- While a confirmation dialog is open and files change, the dialog closes instead of
+  applying a stale fix.
+
 ## Adding an analysis rule
 
 Follow `.opencode/skills/add-analysis-rule/SKILL.md`. In short: collect data in the
@@ -82,15 +123,7 @@ existing parsers, emit a finding via `ctx.push(...)` in `run_rules`, add a fix i
 `crates/envpilot-core/tests/analyze.rs`, and document the new config knob if needed.
 Rule ids are lowercase kebab-case and stable; users suppress them via `ignore`.
 
-## TUI notes
-
-- `packages/tui/src/app.tsx` holds the whole UI; `index.tsx` owns renderer/client
-  lifecycle and exits. Keys: `↑↓/jk`, `Tab`, `f`, `Enter` (fix dialog), `y/n`, `r`, `q`.
-- Live updates arrive from the engine watcher; while a confirmation dialog is open
-  and files change, the dialog closes instead of applying a stale fix.
-- Use theme colors from `C` in `app.tsx`; avoid inline ANSI in React trees.
-
 ## Environment
 
-Bun ≥ 1.4, Rust ≥ 1.98 (edition 2024, required by oxc 0.164), Node not required. README/user documentation
-is intentionally written after the feature set stabilises.
+Bun ≥ 1.4, Rust ≥ 1.98 (edition 2024, required by oxc 0.164), Node not required.
+README/user documentation is intentionally written after the feature set stabilises.

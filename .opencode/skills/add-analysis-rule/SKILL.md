@@ -103,5 +103,7 @@ bun run packages/cli/src/index.ts check fixtures/basic --no-color
 
 CLI/TUI need no changes: they render whatever findings/fixes the engine returns.
 If the rule requires a new config field, update `Config` in `src/config.rs`
-(serde default keeps old files valid) and mention it in `AGENTS.md` / README when
-docs are written.
+(`#[serde(default)]` keeps old TOML and JSON files valid), add it to the template in
+`packages/cli/src/index.ts` (`PROJECT_CONFIG_TEMPLATE`) if users should see it, and
+cover both `envpilot.toml` and legacy `envpilot.json` in tests. Update `AGENTS.md`
+and the README when docs are written; user-facing text must stay English.

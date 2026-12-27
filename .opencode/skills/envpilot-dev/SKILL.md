@@ -7,7 +7,8 @@ description: Build, run and verify the EnvPilot workspace (Rust core + engine, T
 
 EnvPilot is a Bun + Rust workspace. Read `AGENTS.md` first for architecture and
 invariants. Layering: `crates/envpilot-core` ← `crates/envpilot-engine` ←
-`packages/engine` ← `packages/cli` / `packages/tui`.
+`packages/engine` ← `packages/cli` / `packages/tui`; shared UI settings and themes
+live in `packages/config` (`@envpilot/config`) and are imported by CLI and TUI.
 
 ## Inner loop
 
@@ -26,6 +27,8 @@ bun run packages/cli/src/index.ts check fixtures/basic --no-color
 bun run packages/cli/src/index.ts check fixtures/basic --format json --fail-on never
 bun run packages/cli/src/index.ts fix fixtures/basic            # dry-run preview
 bun run packages/tui/src/index.tsx fixtures/basic               # interactive TTY only
+bun run packages/cli/src/index.ts themes --json                 # list UI themes
+bun run packages/cli/src/index.ts config show                   # effective user config
 ```
 
 To exercise the TUI without a real terminal, use `script` with a pipe:
@@ -35,6 +38,24 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
 (sleep 2; printf 'j'; sleep 0.2; printf '\r'; sleep 0.8; printf 'y'; sleep 1; printf 'q'; sleep 0.2) \
   | timeout 20 script -qec "bun run packages/tui/src/index.tsx /tmp/ep-tui" /tmp/tui.log
 ```
+
+## Configuration and themes
+
+- Project analysis config: `envpilot.toml` (preferred) or legacy `envpilot.json` in
+  the project root. `envpilot init` writes the TOML template.
+- User app config: `ENVPILOT_CONFIG` → `$XDG_CONFIG_HOME/envpilot/config.toml` →
+  `~/.config/envpilot/config.toml`. `envpilot config init|path|show` manages it.
+  `[ui] theme = "system" | <theme id>`, `background = true|false`.
+- Themes are data-only in `packages/config/src/themes.ts`; `system` resolves via the
+  terminal light/dark mode (OpenTUI `themeMode`/`CliRenderEvents.THEME_MODE`, then
+  `COLORFGBG`, then dark). When adding a theme, define every `ThemeColors` key as a
+  6-digit hex color; tests in `packages/config/test` check this.
+- Test transparency by running the TUI with `--no-background` (or
+  `background = false`) under `script` and asserting the log contains no
+  `48;2;…` / `48;5;…` background sequences, e.g.:
+  `ENVPILOT_CONFIG=/tmp/transparent.toml bun run packages/tui/src/index.tsx /tmp/ep-tui`.
+- UI text must be English-only. `packages/cli/test` asserts pretty output has no
+  Cyrillic; keep TUI strings English too.
 
 ## Full build (dist/)
 
@@ -68,4 +89,7 @@ itself, or falls back to the workspace source entry in a dev checkout.
 2. `cargo build -p envpilot-engine` succeeds (TS tests use the debug binary).
 3. `bun run typecheck` and `bun test` pass.
 4. If behavior or UI changed, run the CLI/TUI against `fixtures/basic` (or a temp
-   copy when applying fixes) and check the rendered output.
+   copy when applying fixes) and check the rendered output. For TUI changes also
+   smoke-test `--theme <id>` and `--no-background` under `script`.
+5. Docs: update `AGENTS.md` and the relevant `.opencode/skills/*/SKILL.md` when you
+   add config keys, commands, keys or invariants.
