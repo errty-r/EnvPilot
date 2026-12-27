@@ -148,12 +148,15 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   compact 2-column `3: [Source coverage]`; `4: [Findings]` bottom-left; `5: [Rules]`
   bottom-right. Each section has its own title/border, respects the rounded/straight
   border setting, uses height-aware budgets and windows long lists around the cursor
-  (`a–b of N · ↑↓` when focused, `… N more` otherwise). `Tab` / `Shift+Tab` focus
-  panes in place (`PANES`: variables, files, findings, rules); `↑`/`k`, `↓`/`j`,
-  `Home`/`End` move the selection inside the focused pane. Number keys `1–5` and
-  view commands are intentionally absent. Search (`/` live, Enter applies) filters
-  every pane, `f` cycles the Findings severity filter, `o` cycles the focused pane's
-  sort, `Esc` clears all filters; active filters are summarized in the Filter pane.
+  (`a–b of N · ↑↓` when focused, `… N more` otherwise). `Tab` / `Shift+Tab` and
+  number keys `1–5` focus panes in place in label order (`PANES`: 1 variables,
+  2 files, 3 coverage, 4 findings, 5 rules); `↑`/`k`, `↓`/`j`, `Home`/`End` move
+  the selection inside the focused pane. Source coverage is focusable but
+  read-only: its pane gets the focus marker/border, Filter shows `Sort: —` and
+  `Visible: 6`, and arrows/sort keys do not move off it. Search (`/` live, Enter
+  applies) filters every pane, `f` cycles the Findings severity filter, `o` cycles
+  the focused data pane's sort, `Esc` clears all filters; active filters are
+  summarized in the Filter pane.
 - Command palette: `:` or `Ctrl+P`; type to filter, ↑↓ choose, Enter run, Esc close.
   Commands cover pane focus, search, sort, filters, settings/theme picker, background/
   border, refresh, bulk fixes, shortcuts, rule help, ignore, editor, quit. Do **not**
@@ -173,19 +176,23 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   falls back to keyboard shortcuts, `F1` always opens shortcuts. Keep the footer,
   help overlay and palette commands in sync.
 - Chrome is full-bleed and densely tiled: panes are flush with the terminal edges,
-  butt together with **zero gap rows/columns** (only 1-cell inner padding), and the
-  top row (height 3) sits directly above the grid with no blank line. The two top
-  panes are `Filter` (active search/kind/file/rule filters plus the focused pane's
-  sort and visible count, growing 44–56% of the width to fit; search turns it into
-  the active input with title `Filter · search`) and `Status · <path>` (live
-  indicator + error/warning/info counters, notices, or search hint/match counts).
-  There is no separate header bar, summary bar, tabs row, Search window or view
-  label. The grid splits height 50/50 between the top and bottom rows, with the
-  left column at 58% width; Source coverage stays compact (2 columns, at most 4
-  content rows) so Files gets the rest of the right column. Overlays replace the
-  old detail screens: `DetailsPanel` (finding/variable details, fix confirmation),
-  `RuleHelpPanel`, `HelpPanel`, `PalettePanel`, `SettingsPanel`, `BulkFixPanel`.
-  The footer shows brand, key hints and the `theme · border · bg` status.
+  butt together with **zero gap rows/columns**, and the top row (height 3) sits
+  directly above the grid with no blank line. Overview panes have no horizontal
+  inner padding (the two-cell selection marker/prefix provides the left gap;
+  coverage uses one leading space), while the top `Filter` / `Status` panes keep
+  1-cell padding. The two top panes are `Filter` (active search/kind/file/rule
+  filters plus the focused pane's sort and visible count, growing 44–56% of the
+  width to fit; search turns it into the active input with title `Filter · search`)
+  and `Status · <path>` (live indicator + error/warning/info counters, notices, or
+  search hint/match counts). There is no separate header bar, summary bar, tabs
+  row, Search window or view label. The grid splits height 50/50 between the top
+  and bottom rows, with the left column at 58% width; Source coverage stays compact
+  (2 columns, at most 4 content rows) so Files gets the rest of the right column.
+  Overlays replace the old detail screens: `DetailsPanel` (finding/variable details,
+  fix confirmation), `RuleHelpPanel`, `HelpPanel`, `PalettePanel`, `SettingsPanel`,
+  `BulkFixPanel`. The footer shows brand on the left, key hints **centered** (equal
+  side widths when space allows, natural widths + truncation on narrow terminals)
+  and the `theme · border · bg` status on the right.
 - Theme/background/border switches outside Settings are session-only; persistence is
   the config file.
 - Minimum supported grid is 64 × 24 cells; below that the TUI shows a polite

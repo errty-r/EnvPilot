@@ -62,10 +62,14 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   numbered sections: `1: [Variables]` top-left; `2: [Files]` top-right over the
   always-compact two-column `3: [Source coverage]`; `4: [Findings]` bottom-left;
   `5: [Rules]` bottom-right. Top/bottom rows split height 50/50; the left column
-  is 58% wide. Panes butt together with zero gaps (1-cell inner padding only) and
-  long lists window around the selection (`a–b of N · ↑↓`). `Tab`/`Shift+Tab` focus
-  panes in place (`PANES`), arrows move selection. Keep Coverage compact and do not
-  duplicate severity totals inside Findings (they live in Status).
+  is 58% wide. Panes butt together with zero gaps and overview panes have no
+  horizontal inner padding (marker prefix supplies the gap; coverage has one leading
+  space) and long lists window around the selection (`a–b of N · ↑↓`).
+  `Tab`/`Shift+Tab` and number keys `1–5` focus panes in place in `PANES` order
+  (1 variables, 2 files, 3 coverage, 4 findings, 5 rules); arrows move selection.
+  Coverage is focusable but read-only (`Sort: —`, `Visible: 6`; arrows/sort no-op).
+  Keep Coverage compact and do not duplicate severity totals inside Findings (they
+  live in Status).
 - Chrome is full-bleed with two adjacent bordered top panes: `Filter` (active
   filters + focused pane's sort/visible, grows 44–56% to fit) and `Status · <path>`
   (live + counts, notices, or search hint/match counts). No separate Search window:
@@ -73,9 +77,10 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   Status shows `Type to search…` or `Matches  N findings · N files · N variables ·
   N rules`. Overlays (`DetailsPanel` for finding/variable details and fix
   confirmation, rule help, help, palette, settings, bulk fix) replace the old
-  detail screens. Footer carries brand, hints and `theme · border · bg`; notices go
-  to Status. The command palette must stay short: no per-view entries and no
-  command per theme (themes live in the Settings overlay).
+  detail screens. Footer has brand left, hints centered (equal side widths when
+  room allows) and `theme · border · bg` right; notices go to Status. The command
+  palette must stay short: no per-view entries and no command per theme (themes
+  live in the Settings overlay).
 - TUI layout math uses `packages/tui/src/lib/text.ts` (`truncate`, `padEnd`,
   `wrapText`, `pluralize`) so CJK/emoji/combining text stays aligned. Headless UI
   tests in `packages/tui/test/app.test.tsx` use `@opentui/react/test-utils` with a
