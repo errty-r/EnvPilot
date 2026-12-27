@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { SYSTEM_THEME_ID, isThemeId, type ThemeMode } from "./themes";
 
@@ -114,6 +114,34 @@ export function loadAppConfig(options: LoadAppConfigOptions = {}): LoadedAppConf
   }
 
   return { config, path, exists: true, warnings };
+}
+
+/** Renders the canonical commented TOML for the given UI settings. */
+export function renderAppConfigToml(ui: UiConfig): string {
+  const theme = isThemeId(ui.theme) ? ui.theme : SYSTEM_THEME_ID;
+  const border = isBorderStyle(ui.border) ? ui.border : "rounded";
+  return `# EnvPilot user configuration.
+# Project analysis settings live in envpilot.toml inside the project.
+
+[ui]
+# "system" follows your terminal's light/dark mode, or pick a theme from \`envpilot themes\`.
+theme = "${theme}"
+
+# Set to false to keep your terminal background (the TUI becomes transparent).
+background = ${ui.background ? "true" : "false"}
+
+# Panel borders: "rounded" or "straight".
+border = "${border}"
+`;
+}
+
+/** Atomically writes UI settings to the user config file. */
+export function saveAppConfig(path: string, ui: UiConfig): string {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
+  writeFileSync(tmp, renderAppConfigToml(ui));
+  renameSync(tmp, path);
+  return path;
 }
 
 export interface CreateConfigResult {

@@ -15,7 +15,9 @@ import {
   isThemeId,
   loadAppConfig,
   nextThemeId,
+  renderAppConfigToml,
   resolveTheme,
+  saveAppConfig,
   themeChoices,
 } from "../src/index";
 
@@ -172,6 +174,33 @@ describe("app config", () => {
     const loaded = loadAppConfig({ path });
     expect(loaded.warnings).toEqual([]);
     expect(loaded.config.ui).toEqual({ theme: "system", background: true, border: "straight" });
+  });
+
+  test("renderAppConfigToml and saveAppConfig round-trip UI settings", () => {
+    const dir = tempDir();
+    const path = join(dir, "nested", "config.toml");
+    const ui = { theme: "dracula", background: false, border: "straight" as const };
+    const rendered = renderAppConfigToml(ui);
+    expect(rendered).toContain('theme = "dracula"');
+    expect(rendered).toContain("background = false");
+    expect(rendered).toContain('border = "straight"');
+
+    const saved = saveAppConfig(path, ui);
+    expect(saved).toBe(path);
+    expect(existsSync(path)).toBe(true);
+    const loaded = loadAppConfig({ path });
+    expect(loaded.warnings).toEqual([]);
+    expect(loaded.config.ui).toEqual(ui);
+  });
+
+  test("saveAppConfig normalizes invalid values and leaves no temp files", () => {
+    const dir = tempDir();
+    const path = join(dir, "config.toml");
+    saveAppConfig(path, { theme: "does-not-exist", background: true, border: "curvy" as never });
+    const loaded = loadAppConfig({ path });
+    expect(loaded.config.ui).toEqual({ theme: "system", background: true, border: "rounded" });
+    const files = require("node:fs").readdirSync(dir) as string[];
+    expect(files).toEqual(["config.toml"]);
   });
 
   test("COLORFGBG heuristic", () => {
