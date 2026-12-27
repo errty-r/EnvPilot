@@ -115,13 +115,11 @@ export interface UiOverrides {
   background?: boolean;
 }
 
-/** Applies CLI overrides on top of a loaded config without mutating the input. */
-export function applyUiOverrides(config: AppConfig, overrides: UiOverrides): AppConfig {
+/** Applies CLI overrides on top of loaded UI settings without mutating the input. */
+export function applyUiOverrides(ui: UiConfig, overrides: UiOverrides): UiConfig {
   return {
-    ui: {
-      theme: overrides.theme !== undefined && isThemeId(overrides.theme) ? overrides.theme : config.ui.theme,
-      background: overrides.background ?? config.ui.background,
-    },
+    theme: overrides.theme !== undefined && isThemeId(overrides.theme) ? overrides.theme : ui.theme,
+    background: overrides.background ?? ui.background,
   };
 }
 

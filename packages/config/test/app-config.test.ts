@@ -150,12 +150,14 @@ describe("app config", () => {
   });
 
   test("applyUiOverrides applies valid overrides only", () => {
-    const base = { ui: { theme: "nord", background: true } };
+    const base = { theme: "nord", background: true };
     expect(applyUiOverrides(base, { theme: "dracula", background: false })).toEqual({
-      ui: { theme: "dracula", background: false },
+      theme: "dracula",
+      background: false,
     });
-    expect(applyUiOverrides(base, { theme: "bogus" }).ui.theme).toBe("nord");
-    expect(base.ui.theme).toBe("nord");
+    expect(applyUiOverrides(base, { theme: "bogus" }).theme).toBe("nord");
+    expect(applyUiOverrides(base, { background: false }).background).toBe(false);
+    expect(base.theme).toBe("nord");
   });
 
   test("COLORFGBG heuristic", () => {
