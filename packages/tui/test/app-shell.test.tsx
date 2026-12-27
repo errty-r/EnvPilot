@@ -26,7 +26,7 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain("v0.1.0");
     // Full-bleed chrome: Filter / Status panes and the grid start at column 1.
     expect(frame.split("\n")[0]!.startsWith("╭─ Filter ─")).toBe(true);
-    expect(frame).toContain("┬─ Status · ");
+    expect(frame).toContain("╭─ Status · ");
     expect(frame).toContain("Sort: name");
     expect(frame).toContain("Visible: 3");
     expect(frame).toContain("● live");
@@ -35,17 +35,12 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain("0 infos");
     // Five sections, swapped so Variables is top-left and Findings bottom-left.
     const lines = frame.split("\n");
-    expect(lines[2]!.startsWith("├─ ▸ 1: [Variables] · 3 ─")).toBe(true);
-    expect(lines[2]).toContain("┼─ 2: [Files] · 2 ─");
-    expect(frame).toContain("├─ 3: [Source coverage] ─");
-    expect(frame).toContain("├─ 4: [Findings] · 2 ─");
-    expect(frame).toContain("┼─ 5: [Rules] · 4 ─");
-    // Shared single-line grid junctions.
-    expect(frame).toContain("┬");
-    expect(frame).toContain("├");
-    expect(frame).toContain("┼");
-    expect(frame).toContain("┤");
-    expect(frame).toContain("┴");
+    expect(lines[2]!.startsWith("╭─ ▸ 1: [Variables] · 3 ─")).toBe(true);
+    expect(lines[2]).toContain("╮╭─ 2: [Files] · 2 ─");
+    expect(frame).toContain("╭─ 3: [Source coverage] ─");
+    expect(frame).toContain("╭─ 4: [Findings] · 2 ─");
+    expect(frame).toContain("╭─ 5: [Rules] · 4 ─");
+    expect((frame.match(/╭/g) ?? []).length).toBeGreaterThanOrEqual(7);
     // No separate Search window and no leftover view screens/tabs.
     expect(frame).not.toContain("[Search]");
     expect(frame).not.toContain("[Details]");
@@ -64,7 +59,7 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain("│ .env.example");
     // Shared separators: panes butt together with no blank rows; only the outer
     // bottom border line contains ╰ (all inner vertical separators are single lines).
-    expect(lines[2]).toContain("┼─ 2: [Files]");
+    expect(lines[2]).toContain("╮╭");
     expect(lines.filter((line) => line.includes("╰"))).toHaveLength(1);
     expect(lines.slice(0, -1).every((line) => line.trim().length > 0)).toBe(true);
     expect(frame).toContain("↑↓ move");
@@ -84,17 +79,17 @@ describe("EnvPilot TUI shell", () => {
     const { setup } = await renderApp({ width: 80, height: 24 });
     const frame = await waitForText(setup, "Source coverage");
     expect(frame).not.toContain("Terminal too small");
-    expect(frame).toContain("├─ ▸ 1: [Variables] · 3 ─");
-    expect(frame).toContain("┼─ 2: [Files] · 2 ─");
-    expect(frame).toContain("├─ 3: [Source coverage] ─");
-    expect(frame).toContain("├─ 4: [Findings] · 2 ─");
-    expect(frame).toContain("┼─ 5: [Rules] · 4 ─");
+    expect(frame).toContain("╭─ ▸ 1: [Variables] · 3 ─");
+    expect(frame).toContain("╭─ 2: [Files] · 2 ─");
+    expect(frame).toContain("╭─ 3: [Source coverage] ─");
+    expect(frame).toContain("╭─ 4: [Findings] · 2 ─");
+    expect(frame).toContain("╭─ 5: [Rules] · 4 ─");
     // Compact two-column coverage keeps every source visible even on 24 rows.
     expect(frame).toContain("dockerfile");
     expect(frame).toContain("example");
     expect(frame).toContain("1/3");
     expect(frame).toContain("╭─ Filter ─");
-    expect(frame).toContain("┬─ Status · ");
+    expect(frame).toContain("╭─ Status · ");
     expect(frame).toContain("◆ EnvPilot v0.1.0");
   });
 
@@ -181,8 +176,8 @@ describe("EnvPilot TUI shell", () => {
     const straightFrame = await waitForText(straight.setup, "Source coverage");
     expect(straightFrame).toContain("┌");
     expect(straightFrame).not.toContain("╭");
-    expect(straightFrame).toContain("├─ ▸ 1: [Variables] · 3 ─");
-    expect(straightFrame).toContain("┼─ 2: [Files] · 2 ─");
+    expect(straightFrame).toContain("┌─ ▸ 1: [Variables] · 3 ─");
+    expect(straightFrame).toContain("┌─ 2: [Files] · 2 ─");
     expect(straightFrame).toContain("Midnight · straight · bg on");
   });
 

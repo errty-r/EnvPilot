@@ -1,8 +1,6 @@
 import type { ThemeColors } from "@envpilot/config";
 import type { Summary } from "@envpilot/engine";
-import { columnWidths } from "../lib/layout";
-import { pluralize, truncate } from "../lib/text";
-import { gridBorderChars } from "./grid";
+import { displayWidth, pluralize, truncate } from "../lib/text";
 import type { BorderStyle, Fill, Notice } from "./types";
 
 export interface FilterSegment {
@@ -71,7 +69,17 @@ export function TopChrome({
     { label: "Sort: ", value: sortLabel, color: sortLabel === "—" ? C.faint : C.text },
     { label: "Visible: ", value: String(visibleCount), color: C.text },
   ];
-  const { leftW: filterPaneWidth, rightW: statusPaneWidth } = columnWidths(width);
+  const filterText = searchOpen
+    ? `Search: ${searchDraft}▌`
+    : filterSegs.map((segment) => `${segment.label}${segment.value}`).join("  ");
+  const filterPaneWidth = Math.max(
+    30,
+    Math.min(
+      Math.floor(width * 0.56),
+      Math.max(Math.floor(width * 0.44), displayWidth(filterText) + 4),
+    ),
+  );
+  const statusPaneWidth = Math.max(24, width - filterPaneWidth);
   const statusPaneTitle = ` Status · ${truncate(root, Math.max(6, statusPaneWidth - 18))} `;
   const toneFg = (tone: Notice["tone"]) =>
     tone === "success"
@@ -87,7 +95,7 @@ export function TopChrome({
       <box
         width={filterPaneWidth}
         height={2}
-        border={["top", "left"]}
+        border={["top", "left", "right"]}
         borderStyle={border}
         borderColor={searchOpen ? C.borderFocus : C.border}
         title={searchOpen ? " Filter · search " : " Filter "}
@@ -117,7 +125,6 @@ export function TopChrome({
         width={statusPaneWidth}
         height={2}
         border={["top", "left", "right"]}
-        customBorderChars={gridBorderChars(border, { topLeft: "┬" })}
         borderStyle={border}
         borderColor={C.border}
         title={statusPaneTitle}
@@ -132,19 +139,19 @@ export function TopChrome({
             </text>
           ) : (
             <text wrapMode="none" truncate fg={C.text}>
-              <span fg={C.dim}>{"Matches: "}</span>
+              <span fg={C.dim}>{"Matches  "}</span>
               <span fg={searchCounts.findings > 0 ? C.cyan : C.faint}>
                 {pluralize(searchCounts.findings, "finding")}
               </span>
-              <span fg={C.faint}>{", "}</span>
+              <span fg={C.faint}>{" · "}</span>
               <span fg={searchCounts.files > 0 ? C.cyan : C.faint}>
                 {pluralize(searchCounts.files, "file")}
               </span>
-              <span fg={C.faint}>{", "}</span>
+              <span fg={C.faint}>{" · "}</span>
               <span fg={searchCounts.variables > 0 ? C.cyan : C.faint}>
                 {pluralize(searchCounts.variables, "variable")}
               </span>
-              <span fg={C.faint}>{", "}</span>
+              <span fg={C.faint}>{" · "}</span>
               <span fg={searchCounts.rules > 0 ? C.cyan : C.faint}>
                 {pluralize(searchCounts.rules, "rule")}
               </span>
