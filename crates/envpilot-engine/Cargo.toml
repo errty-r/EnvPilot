@@ -1,0 +1,15 @@
+[package]
+name = "envpilot-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "envpilot-engine"
+path = "src/main.rs"
+
+[dependencies]
+envpilot-core = { path = "../envpilot-core" }
+serde.workspace = true
+serde_json.workspace = true
+notify.workspace = true
