@@ -138,6 +138,30 @@
       },
       "additionalProperties": false
     },
+    "RuleInfo": {
+      "type": "object",
+      "required": ["id", "title", "description", "category", "defaultSeverity", "hint"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "defaultSeverity": { "$ref": "#/$defs/Severity" },
+        "hint": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "IgnoreResult": {
+      "type": "object",
+      "required": ["file", "entry", "added", "result"],
+      "properties": {
+        "file": { "type": "string" },
+        "entry": { "type": "string" },
+        "added": { "type": "boolean" },
+        "result": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
     "SourceFile": {
       "type": "object",
       "required": ["path", "kind", "gitIgnored", "gitTracked"],

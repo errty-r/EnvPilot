@@ -4,6 +4,8 @@
 use envpilot_core::analyze_project;
 use envpilot_core::fix::apply_fixes;
 use envpilot_core::model::PROTOCOL_VERSION;
+use envpilot_core::rules::all_rules;
+use envpilot_core::suppress::add_ignore;
 use envpilot_core::yaml;
 use notify::{RecursiveMode, Watcher};
 use serde_json::{Value, json};
@@ -152,6 +154,32 @@ impl Server {
                 let result_value =
                     serde_json::to_value(result).map_err(|e| (-32000, e.to_string()))?;
                 Ok(json!({ "outcome": outcome_value, "result": result_value }))
+            }
+            "rules.list" => Ok(json!({ "rules": all_rules() })),
+            "rule.ignore" => {
+                let root = root_from_params(params);
+                if !root.is_dir() {
+                    return Err((
+                        -32000,
+                        format!("project root does not exist: {}", root.display()),
+                    ));
+                }
+                let rule = params
+                    .get("rule")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let variable = params.get("variable").and_then(|v| v.as_str());
+                let outcome = add_ignore(&root, &rule, variable).map_err(|e| (-32000, e))?;
+                let result = analyze_project(&root);
+                let result_value =
+                    serde_json::to_value(result).map_err(|e| (-32000, e.to_string()))?;
+                Ok(json!({
+                    "file": outcome.file,
+                    "entry": outcome.entry,
+                    "added": outcome.added,
+                    "result": result_value,
+                }))
             }
             "watch.start" => {
                 let root = root_from_params(params);

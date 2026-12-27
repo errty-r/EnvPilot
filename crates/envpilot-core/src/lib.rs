@@ -5,8 +5,10 @@ pub mod config;
 pub mod dotenv;
 pub mod fix;
 pub mod model;
+pub mod rules;
 pub mod scanner;
 pub mod sources;
+pub mod suppress;
 pub mod values;
 pub mod yaml;
 

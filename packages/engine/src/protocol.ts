@@ -140,3 +140,19 @@ export function formatValueType(valueType: ValueType | null): string {
 export function severityRank(severity: Severity): number {
   return severity === "error" ? 0 : severity === "warning" ? 1 : 2;
 }
+
+export interface RuleInfo {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  defaultSeverity: Severity;
+  hint: string;
+}
+
+export interface IgnoreResult {
+  file: string;
+  entry: string;
+  added: boolean;
+  result: AnalysisResult;
+}

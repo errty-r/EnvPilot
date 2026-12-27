@@ -17,6 +17,7 @@ oxc_span.workspace = true
 oxc_ast_visit.workspace = true
 yaml-rust2.workspace = true
 toml.workspace = true
+toml_edit.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]

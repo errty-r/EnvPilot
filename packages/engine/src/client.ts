@@ -3,7 +3,9 @@ import { createInterface, type Interface } from "node:readline";
 import type {
   AnalysisResult,
   FixApplyResult,
+  IgnoreResult,
   InitializeResult,
+  RuleInfo,
 } from "./protocol";
 import { resolveEngineBinary } from "./resolve";
 
@@ -78,6 +80,21 @@ export class EngineClient {
 
   applyFixes(root: string, ids: string[], backup = true): Promise<FixApplyResult> {
     return this.request<FixApplyResult>("fix.apply", { root, ids, backup });
+  }
+
+  /** Rule catalog with descriptions, used by rule help and `envpilot explain`. */
+  async rules(): Promise<RuleInfo[]> {
+    const response = await this.request<{ rules: RuleInfo[] }>("rules.list", {});
+    return response.rules;
+  }
+
+  /** Adds `rule` or `rule:VARIABLE` to the project ignore list and re-analyses. */
+  ignoreRule(root: string, rule: string, variable?: string): Promise<IgnoreResult> {
+    return this.request<IgnoreResult>("rule.ignore", {
+      root,
+      rule,
+      ...(variable ? { variable } : {}),
+    });
   }
 
   startWatch(root: string): Promise<{ watching: boolean; root: string }> {
