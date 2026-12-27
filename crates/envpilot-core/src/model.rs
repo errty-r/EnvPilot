@@ -110,6 +110,8 @@ pub struct Presence {
     pub ci: bool,
     pub compose: bool,
     pub code: bool,
+    #[serde(default)]
+    pub dockerfile: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

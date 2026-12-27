@@ -231,7 +231,7 @@ export function listColumnHeader(view: "findings" | "variables", nameWidth: numb
   if (view === "findings") {
     return `  ${" ".repeat(2)}${padEnd("VARIABLE", 15)} ${padEnd("RULE", 15)} LOCATION`;
   }
-  return `  ${padEnd("VARIABLE", nameWidth + 1)}EX LC CI CM CD  TYPE`;
+  return `  ${padEnd("VARIABLE", nameWidth + 1)}EX LC CI CM CD DF  TYPE`;
 }
 
 // ---------------------------------------------------------------------------

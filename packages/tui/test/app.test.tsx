@@ -326,7 +326,7 @@ describe("EnvPilot TUI shell", () => {
 
     setup.mockInput.pressKey("4");
     const variables = await waitForText(setup, "Variables · 3");
-    expect(variables).toContain("EX LC CI CM CD");
+    expect(variables).toContain("EX LC CI CM CD DF");
     expect(variables).toContain("NODE_ENV");
     expect(variables).toContain("Presence:");
     expect(variables).toContain("Declarations (1)");

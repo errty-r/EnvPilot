@@ -2,6 +2,7 @@ pub mod ci;
 pub mod code;
 pub mod compose;
 pub mod config;
+pub mod dockerfile;
 pub mod dotenv;
 pub mod fix;
 pub mod model;
@@ -57,6 +58,7 @@ fn source_rank(source: &str) -> u8 {
         "example" => 0,
         "env" => 1,
         "compose" => 2,
+        "dockerfile" => 2,
         "github" => 3,
         "gitlab" => 4,
         _ => 5,
@@ -485,6 +487,7 @@ impl Ctx {
             let acc = &self.vars[&name];
             let used = acc.report.presence.code
                 || acc.report.presence.compose
+                || acc.report.presence.dockerfile
                 || self.interp_vars.contains(&name)
                 || self.ci.usages.contains(&name)
                 || self.config.required.contains(&name)
@@ -776,6 +779,39 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         acc.items.push((occ, raw));
     }
 
+    // Dockerfile ARG / ENV declarations.
+    for src in &sources.dockerfiles {
+        let scan = dockerfile::scan(&src.rel, &src.content);
+        for d in &scan.decls {
+            let raw = d.value.clone();
+            let value_state = match &raw {
+                None => "unset",
+                Some(v) if v.trim().is_empty() => "empty",
+                Some(v) => classify_value(v),
+            };
+            let secret = raw
+                .as_deref()
+                .is_some_and(|v| value_is_sensitive(&d.var, v) || looks_like_secret(v));
+            let shown = raw
+                .clone()
+                .map(|v| if secret { mask_secret(&v) } else { v });
+            let occ = Occurrence {
+                file: d.file.clone(),
+                line: d.line,
+                column: d.column,
+                source: Origin::Dockerfile.as_str().to_string(),
+                env_file: None,
+                value: shown,
+                value_state: value_state.to_string(),
+                secret,
+                service: None,
+            };
+            let acc = new_acc(&mut vars, &d.var);
+            acc.report.presence.dockerfile = true;
+            acc.items.push((occ, raw));
+        }
+    }
+
     // Compose interpolation references (usage, not declaration).
     let mut interp_vars: BTreeSet<String> = BTreeSet::new();
     let mut interp_required: BTreeSet<String> = BTreeSet::new();
@@ -932,6 +968,9 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
     }
     for src in &ctx.sources.compose {
         files.push(mk_file(&src.rel, "compose", &ctx.git));
+    }
+    for src in &ctx.sources.dockerfiles {
+        files.push(mk_file(&src.rel, "dockerfile", &ctx.git));
     }
     for src in &ctx.sources.github {
         files.push(mk_file(&src.rel, "github-workflow", &ctx.git));

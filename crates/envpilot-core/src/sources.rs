@@ -8,6 +8,7 @@ pub enum Origin {
     Compose,
     Github,
     Gitlab,
+    Dockerfile,
 }
 
 impl Origin {
@@ -18,6 +19,7 @@ impl Origin {
             Origin::Compose => "compose",
             Origin::Github => "github",
             Origin::Gitlab => "gitlab",
+            Origin::Dockerfile => "dockerfile",
         }
     }
 

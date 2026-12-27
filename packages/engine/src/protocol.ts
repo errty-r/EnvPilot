@@ -47,12 +47,13 @@ export interface Presence {
   ci: boolean;
   compose: boolean;
   code: boolean;
+  dockerfile?: boolean;
 }
 
 export interface VariableReport {
   name: string;
   valueType: ValueType | null;
-  typeSource: "config" | "inferred" | null;
+  typeSource: "config" | "code" | "inferred" | null;
   occurrences: Occurrence[];
   reads: ReadRef[];
   presence: Presence;

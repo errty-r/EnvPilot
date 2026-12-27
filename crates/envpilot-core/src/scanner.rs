@@ -118,6 +118,7 @@ pub struct ConfigSources {
     pub example_path: Option<String>,
     pub local_paths: Vec<String>,
     pub compose: Vec<YamlSource>,
+    pub dockerfiles: Vec<YamlSource>,
     pub github: Vec<YamlSource>,
     pub gitlab: Vec<YamlSource>,
 }
@@ -150,6 +151,11 @@ pub fn is_compose_file(name: &str) -> bool {
         "compose.yaml" | "compose.yml" | "docker-compose.yaml" | "docker-compose.yml"
     ) || lower.starts_with("compose.") && lower.contains("override")
         || lower.starts_with("docker-compose.") && lower.contains("override")
+}
+
+fn is_dockerfile(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == "dockerfile" || lower.starts_with("dockerfile.") || lower.ends_with(".dockerfile")
 }
 
 fn read_text(path: &Path) -> Option<String> {
@@ -188,6 +194,13 @@ pub fn discover_config_sources(root: &Path) -> ConfigSources {
         } else if is_compose_file(name) {
             if let Some(content) = read_text(&root.join(name)) {
                 out.compose.push(YamlSource {
+                    rel: name.clone(),
+                    content,
+                });
+            }
+        } else if is_dockerfile(name) {
+            if let Some(content) = read_text(&root.join(name)) {
+                out.dockerfiles.push(YamlSource {
                     rel: name.clone(),
                     content,
                 });

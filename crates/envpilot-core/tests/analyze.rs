@@ -63,6 +63,7 @@ console.log(port, api, db, env, missing);
             ci: false,
             compose: false,
             code: true,
+            dockerfile: false,
         }
     );
     assert_eq!(port.value_type, Some(envpilot_core::model::ValueType::Port));

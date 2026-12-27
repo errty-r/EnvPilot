@@ -951,7 +951,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     0,
     Math.min(selected - Math.floor(visibleRows / 2), Math.max(0, listLength - visibleRows)),
   );
-  const nameWidth = Math.max(10, Math.min(22, leftInner - 2 - 1 - 15 - 1 - 10));
+  const nameWidth = Math.max(10, Math.min(20, leftInner - 2 - 1 - 18 - 1 - 10));
   const filePathWidth = Math.max(10, leftInner - 10);
   const ruleIdWidth = Math.max(12, leftInner - 11);
 
@@ -1030,7 +1030,14 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     shownVariables.slice(start, start + visibleRows).forEach((v, i) => {
       const index = start + i;
       const isSel = index === selected;
-      const dots = [v.presence.example, v.presence.local, v.presence.ci, v.presence.compose, v.presence.code];
+      const dots = [
+        v.presence.example,
+        v.presence.local,
+        v.presence.ci,
+        v.presence.compose,
+        v.presence.code,
+        Boolean(v.presence.dockerfile),
+      ];
       listRows.push(
         <box
           key={`${v.name}:${index}`}

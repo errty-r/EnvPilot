@@ -63,7 +63,7 @@
         "file": { "type": "string" },
         "line": { "type": "integer", "minimum": 1 },
         "column": { "type": "integer", "minimum": 1 },
-        "source": { "enum": ["example", "env", "compose", "github", "gitlab"] },
+        "source": { "enum": ["example", "env", "compose", "dockerfile", "github", "gitlab"] },
         "envFile": { "enum": ["example", "local"] },
         "value": { "type": "string", "description": "Masked with asterisks when the value is sensitive." },
         "valueState": { "enum": ["value", "empty", "placeholder", "unset", "reference"] },
@@ -80,7 +80,8 @@
         "local": { "type": "boolean" },
         "ci": { "type": "boolean" },
         "compose": { "type": "boolean" },
-        "code": { "type": "boolean" }
+        "code": { "type": "boolean" },
+        "dockerfile": { "type": "boolean" }
       },
       "additionalProperties": false
     },
@@ -90,7 +91,7 @@
       "properties": {
         "name": { "type": "string" },
         "valueType": { "oneOf": [{ "$ref": "#/$defs/ValueType" }, { "type": "null" }] },
-        "typeSource": { "enum": ["config", "inferred", null] },
+        "typeSource": { "enum": ["config", "code", "inferred", null] },
         "occurrences": { "type": "array", "items": { "$ref": "#/$defs/Occurrence" } },
         "reads": { "type": "array", "items": { "$ref": "#/$defs/ReadRef" } },
         "presence": { "$ref": "#/$defs/Presence" }
@@ -167,7 +168,7 @@
       "required": ["path", "kind", "gitIgnored", "gitTracked"],
       "properties": {
         "path": { "type": "string" },
-        "kind": { "enum": ["dotenv-example", "dotenv-local", "compose", "github-workflow", "gitlab-ci"] },
+        "kind": { "enum": ["dotenv-example", "dotenv-local", "compose", "dockerfile", "github-workflow", "gitlab-ci"] },
         "gitIgnored": { "type": "boolean" },
         "gitTracked": { "type": ["boolean", "null"] }
       },
