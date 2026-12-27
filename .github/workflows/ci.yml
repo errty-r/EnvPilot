@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.3"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Rust tests
+        run: cargo test --workspace
+      - name: Build engine for TS tests
+        run: cargo build -p envpilot-engine
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bun run typecheck
+      - name: TS tests
+        run: bun test
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.3"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+      - name: Build dist binaries
+        run: bun run build
+      - name: Smoke test CLI (pretty + SARIF)
+        run: |
+          ./dist/envpilot check fixtures/basic --fail-on never --no-color > /dev/null
+          ./dist/envpilot check fixtures/basic --format sarif --fail-on never > /dev/null
