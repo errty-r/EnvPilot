@@ -1,9 +1,17 @@
 #!/usr/bin/env bun
 import { Command } from "commander";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  DEFAULT_APP_CONFIG_TOML,
+  createDefaultAppConfig,
+  defaultConfigPath,
+  isThemeId,
+  loadAppConfig,
+  themeChoices,
+} from "@envpilot/config";
 import {
   EngineError,
   analyzeOnce,
@@ -36,6 +44,10 @@ function useColor(option: boolean | undefined): boolean {
 
 function paint(text: string, color: keyof typeof COLOR, enabled: boolean): string {
   return enabled ? `${COLOR[color]}${text}${RESET}` : text;
+}
+
+function count(n: number, singular: string, plural = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : plural}`;
 }
 
 function fail(message: string): never {
@@ -72,7 +84,9 @@ function printFixPreview(root: string, fixes: Fix[], color: boolean): void {
   for (const fix of fixes) {
     const safety = fix.safety === "safe" ? paint("safe", "green", color) : paint("review", "yellow", color);
     const location = fix.line !== undefined ? `${fix.file}:${fix.line}` : fix.file;
-    console.log(`${paint("•", "cyan", color)} ${paint(fix.title, "bold", color)} ${paint(`[${safety}]`, "dim", color)} ${paint(location, "dim", color)}`);
+    console.log(
+      `${paint("•", "cyan", color)} ${paint(fix.title, "bold", color)} ${paint(`[${safety}]`, "dim", color)} ${paint(location, "dim", color)}`,
+    );
     let content = "";
     try {
       content = readFileSync(join(root, fix.file), "utf8");
@@ -91,31 +105,42 @@ function printFixPreview(root: string, fixes: Fix[], color: boolean): void {
   }
 }
 
-function resolveTuiLaunch(root: string): { command: string; args: string[] } {
+interface TuiLaunchOptions {
+  theme?: string;
+  background?: boolean;
+  config?: string;
+}
+
+function resolveTuiLaunch(root: string, options: TuiLaunchOptions): { command: string; args: string[] } {
   const exe = process.platform === "win32" ? "envpilot-tui.exe" : "envpilot-tui";
+  const extra: string[] = [root];
+  if (options.theme) extra.push("--theme", options.theme);
+  if (options.background === false) extra.push("--no-background");
+  if (options.config) extra.push("--config", options.config);
+
   const override = process.env.ENVPILOT_TUI_BIN;
   if (override && existsSync(override)) {
-    return { command: override, args: [root] };
+    return { command: override, args: extra };
   }
   const sibling = join(dirname(process.execPath), exe);
   if (existsSync(sibling)) {
-    return { command: sibling, args: [root] };
+    return { command: sibling, args: extra };
   }
   try {
     const here = dirname(fileURLToPath(import.meta.url));
     const workspaceRoot = resolve(here, "..", "..", "..");
     const devEntry = join(workspaceRoot, "packages", "tui", "src", "index.tsx");
     if (existsSync(devEntry)) {
-      return { command: process.execPath, args: ["run", devEntry, root] };
+      return { command: process.execPath, args: ["run", devEntry, ...extra] };
     }
   } catch {
     // compiled binary: no source tree on disk
   }
-  return { command: exe, args: [root] };
+  return { command: exe, args: extra };
 }
 
-function launchTui(root: string): void {
-  const { command, args } = resolveTuiLaunch(root);
+function launchTui(root: string, options: TuiLaunchOptions = {}): void {
+  const { command, args } = resolveTuiLaunch(root, options);
   const child = spawn(command, args, { stdio: "inherit" });
   child.on("error", (error) => {
     console.error(
@@ -127,106 +152,6 @@ function launchTui(root: string): void {
     process.exit(code ?? (signal ? 1 : 0));
   });
 }
-
-const program = new Command();
-
-program
-  .name("envpilot")
-  .description("EnvPilot — контроль конфигурации проектов: .env, CI и Docker Compose")
-  .version(VERSION, "-v, --version", "показать версию");
-
-program
-  .command("check")
-  .description("проанализировать проект и вывести отчёт")
-  .argument("[path]", "корень проекта", ".")
-  .option("-f, --format <format>", "формат вывода: pretty, json, github, sarif", "pretty")
-  .option("--fail-on <level>", "минимальная важность для ненулевого кода выхода: error, warning, info, never", "warning")
-  .option("--no-color", "отключить цвета")
-  .action(async (path: string, options: { format: string; failOn: string; color?: boolean }) => {
-    const format = parseFormat(options.format);
-    const failOn = parseFailOn(options.failOn);
-    const root = resolve(path);
-    const result = await withAnalysis(root);
-    const output = formatResult(result, format, useColor(options.color));
-    if (output.length > 0) {
-      console.log(output);
-    }
-    process.exit(exitCodeFor(result, failOn));
-  });
-
-program
-  .command("fix")
-  .description("показать или применить автоматические исправления")
-  .argument("[path]", "корень проекта", ".")
-  .option("--write", "применить исправления (по умолчанию только показать)", false)
-  .option("--json", "вывести результат в JSON", false)
-  .option("--no-color", "отключить цвета")
-  .action(async (path: string, options: { write: boolean; json: boolean; color?: boolean }) => {
-    const root = resolve(path);
-    const color = useColor(options.color);
-    const result = await withAnalysis(root);
-
-    if (!options.write) {
-      if (options.json) {
-        console.log(JSON.stringify(result.fixes, null, 2));
-        process.exit(0);
-      }
-      if (result.fixes.length === 0) {
-        console.log("Автоматических исправлений нет.");
-        process.exit(0);
-      }
-      printFixPreview(root, result.fixes, color);
-      console.log("");
-      console.log(
-        paint(
-          `Найдено исправлений: ${result.fixes.length}. Запустите \`envpilot fix --write\`, чтобы применить их (перед записью будет создана резервная копия).`,
-          "dim",
-          color,
-        ),
-      );
-      process.exit(0);
-    }
-
-    if (result.fixes.length === 0) {
-      if (options.json) console.log(JSON.stringify({ outcome: { applied: 0, files: [], errors: [] }, result }, null, 2));
-      else console.log("Автоматических исправлений нет.");
-      process.exit(exitCodeFor(result, "warning"));
-    }
-
-    let applied;
-    try {
-      applied = await applyFixesOnce(root, result.fixes.map((f) => f.id), true);
-    } catch (error) {
-      if (error instanceof EngineError) fail(error.message);
-      fail(error instanceof Error ? error.message : String(error));
-    }
-
-    if (options.json) {
-      console.log(JSON.stringify(applied, null, 2));
-    } else {
-      const { outcome } = applied;
-      console.log(
-        `${paint("✔", "green", color)} Применено исправлений: ${outcome.applied} (${outcome.files.join(", ") || "—"})`,
-      );
-      if (outcome.backupDir) {
-        console.log(paint(`Резервная копия: ${outcome.backupDir}`, "dim", color));
-      }
-      for (const error of outcome.errors) {
-        console.error(paint(`! ${error}`, "red", color));
-      }
-      const remaining = applied.result.findings;
-      const errors = remaining.filter((f) => f.severity === "error").length;
-      const warnings = remaining.filter((f) => f.severity === "warning").length;
-      if (remaining.length > 0) {
-        console.log(paint(`Осталось замечаний: ${errors} ошибок, ${warnings} предупреждений. Запустите \`envpilot check\`, чтобы увидеть их.`, "dim", color));
-      } else {
-        console.log(paint("Замечаний не осталось.", "green", color));
-      }
-    }
-
-    if (applied.outcome.errors.length > 0) process.exit(2);
-    process.exit(exitCodeFor(applied.result, "warning"));
-  });
 
 const PROJECT_CONFIG_TEMPLATE = `# EnvPilot project configuration. Every key is optional.
 # UI preferences live in the user config: run \`envpilot config path\`.
@@ -251,6 +176,115 @@ exclude = []
 [severity]
 # "missing-ci" = "info"
 `;
+
+const program = new Command();
+
+program
+  .name("envpilot")
+  .description("EnvPilot — project configuration linter for .env, CI and Docker Compose")
+  .version(VERSION, "-v, --version", "print the version");
+
+program
+  .command("check")
+  .description("analyze the project and print a report")
+  .argument("[path]", "project root", ".")
+  .option("-f, --format <format>", "output format: pretty, json, github, sarif", "pretty")
+  .option("--fail-on <level>", "lowest severity that fails the run: error, warning, info, never", "warning")
+  .option("--no-color", "disable colored output")
+  .action(async (path: string, options: { format: string; failOn: string; color?: boolean }) => {
+    const format = parseFormat(options.format);
+    const failOn = parseFailOn(options.failOn);
+    const root = resolve(path);
+    const result = await withAnalysis(root);
+    const output = formatResult(result, format, useColor(options.color));
+    if (output.length > 0) {
+      console.log(output);
+    }
+    process.exit(exitCodeFor(result, failOn));
+  });
+
+program
+  .command("fix")
+  .description("show or apply automatic fixes")
+  .argument("[path]", "project root", ".")
+  .option("--write", "apply the fixes (preview only by default)", false)
+  .option("--json", "print the result as JSON", false)
+  .option("--no-color", "disable colored output")
+  .action(async (path: string, options: { write: boolean; json: boolean; color?: boolean }) => {
+    const root = resolve(path);
+    const color = useColor(options.color);
+    const result = await withAnalysis(root);
+
+    if (!options.write) {
+      if (options.json) {
+        console.log(JSON.stringify(result.fixes, null, 2));
+        process.exit(0);
+      }
+      if (result.fixes.length === 0) {
+        console.log("No automatic fixes available.");
+        process.exit(0);
+      }
+      printFixPreview(root, result.fixes, color);
+      console.log("");
+      console.log(
+        paint(
+          `${count(result.fixes.length, "fix", "fixes")} available. Run \`envpilot fix --write\` to apply them (a backup is created before writing).`,
+          "dim",
+          color,
+        ),
+      );
+      process.exit(0);
+    }
+
+    if (result.fixes.length === 0) {
+      if (options.json) {
+        console.log(JSON.stringify({ outcome: { applied: 0, files: [], errors: [] }, result }, null, 2));
+      } else {
+        console.log("No automatic fixes available.");
+      }
+      process.exit(exitCodeFor(result, "warning"));
+    }
+
+    let applied;
+    try {
+      applied = await applyFixesOnce(root, result.fixes.map((f) => f.id), true);
+    } catch (error) {
+      if (error instanceof EngineError) fail(error.message);
+      fail(error instanceof Error ? error.message : String(error));
+    }
+
+    if (options.json) {
+      console.log(JSON.stringify(applied, null, 2));
+    } else {
+      const { outcome } = applied;
+      console.log(
+        `${paint("✔", "green", color)} Applied ${count(outcome.applied, "fix", "fixes")} (${outcome.files.join(", ") || "—"})`,
+      );
+      if (outcome.backupDir) {
+        console.log(paint(`Backup: ${outcome.backupDir}`, "dim", color));
+      }
+      for (const error of outcome.errors) {
+        console.error(paint(`! ${error}`, "red", color));
+      }
+      const remaining = applied.result.findings;
+      const errors = remaining.filter((f) => f.severity === "error").length;
+      const warnings = remaining.filter((f) => f.severity === "warning").length;
+      if (remaining.length > 0) {
+        console.log(
+          paint(
+            `Remaining findings: ${count(errors, "error")}, ${count(warnings, "warning")}. Run \`envpilot check\` to review them.`,
+            "dim",
+            color,
+          ),
+        );
+      } else {
+        console.log(paint("No findings remaining.", "green", color));
+      }
+    }
+
+    if (applied.outcome.errors.length > 0) process.exit(2);
+    process.exit(exitCodeFor(applied.result, "warning"));
+  });
 
 program
   .command("init")
@@ -288,10 +322,91 @@ program
 
 program
   .command("tui")
-  .description("открыть терминальный интерфейс")
-  .argument("[path]", "корень проекта", ".")
-  .action((path: string) => {
-    launchTui(resolve(path));
+  .description("open the terminal interface")
+  .argument("[path]", "project root", ".")
+  .option("--theme <name>", "override the configured theme (see `envpilot themes`)")
+  .option("--no-background", "do not paint backgrounds (transparent terminal)")
+  .option("--config <path>", "use a specific user config file")
+  .action((path: string, options: { theme?: string; background?: boolean; config?: string }) => {
+    if (options.theme && !isThemeId(options.theme)) {
+      fail(`unknown theme "${options.theme}". Run \`envpilot themes\` to list available themes.`);
+    }
+    launchTui(resolve(path), {
+      theme: options.theme,
+      // Commander sets `background` to true by default for a `--no-` option;
+      // only forward it when the user explicitly disabled it.
+      background: options.background === false ? false : undefined,
+      config: options.config,
+    });
+  });
+
+const configCmd = program
+  .command("config")
+  .description("inspect or create the user configuration (~/.config/envpilot/config.toml)");
+
+configCmd
+  .command("path")
+  .description("print the user config file path")
+  .action(() => {
+    console.log(defaultConfigPath());
+  });
+
+configCmd
+  .command("init")
+  .description("create the default user config file")
+  .option("--force", "overwrite an existing file", false)
+  .action((options: { force: boolean }) => {
+    const path = defaultConfigPath();
+    if (existsSync(path) && !options.force) {
+      fail(`config already exists: ${path} (use --force to overwrite)`);
+    }
+    if (options.force) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, DEFAULT_APP_CONFIG_TOML);
+      console.log(`Wrote ${path}`);
+      return;
+    }
+    const result = createDefaultAppConfig(path);
+    console.log(result.created ? `Created ${result.path}` : `Config already exists: ${result.path}`);
+  });
+
+configCmd
+  .command("show")
+  .description("show the effective user configuration")
+  .action(() => {
+    const loaded = loadAppConfig();
+    console.log(`Config: ${loaded.path}${loaded.exists ? "" : " (not found, using defaults)"}`);
+    console.log(`Theme: ${loaded.config.ui.theme}`);
+    console.log(`Background: ${loaded.config.ui.background ? "on" : "off (transparent)"}`);
+    for (const warning of loaded.warnings) {
+      console.log(`Warning: ${warning}`);
+    }
+  });
+
+configCmd.action(() => {
+  configCmd.outputHelp();
+});
+
+program
+  .command("themes")
+  .description("list available UI themes")
+  .option("--json", "print as JSON", false)
+  .action((options: { json: boolean }) => {
+    const configured = loadAppConfig().config.ui.theme;
+    const choices = themeChoices().map((choice) => ({ ...choice, configured: choice.id === configured }));
+    if (options.json) {
+      console.log(JSON.stringify(choices, null, 2));
+      return;
+    }
+    for (const choice of choices) {
+      const marker = choice.configured ? "*" : " ";
+      const id = choice.id.padEnd(20);
+      const name = (choice.isSystem ? "System (follows the terminal light/dark mode)" : choice.name).padEnd(48);
+      const mode = choice.isSystem ? "" : (choice.mode ?? "");
+      console.log(`${marker} ${id} ${name} ${mode}`.trimEnd());
+    }
+    console.log("");
+    console.log("* current setting. Pick one with `envpilot tui --theme <name>` or [ui].theme in the config file.");
   });
 
 program.action(() => {

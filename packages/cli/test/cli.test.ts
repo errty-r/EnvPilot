@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -18,11 +18,11 @@ afterAll(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
-async function run(args: string[]) {
+async function run(args: string[], env: Record<string, string | undefined> = {}) {
   const proc = Bun.spawn(["bun", cli, ...args], {
     stdout: "pipe",
     stderr: "pipe",
-    env: { ...process.env, NO_COLOR: "1" },
+    env: { ...process.env, NO_COLOR: "1", ...env },
   });
   const [stdout, stderr, code] = await Promise.all([
     new Response(proc.stdout).text(),
@@ -80,7 +80,7 @@ describe("envpilot CLI", () => {
     const temp = copyFixture();
     const res = await run(["fix", temp, "--write"]);
     expect(res.code).toBe(1); // an invalid port still remains
-    expect(res.stdout).toContain("Применено исправлений: 2");
+    expect(res.stdout).toContain("Applied 2 fixes");
     expect(readFileSync(join(temp, ".env.local"), "utf8")).toContain("NODE_ENV=development");
     expect(readFileSync(join(temp, ".env.example"), "utf8")).toContain("MISSING_VAR=");
   });
@@ -104,6 +104,76 @@ describe("envpilot CLI", () => {
     expect(res.code).toBe(0);
     const parsed = JSON.parse(readFileSync(join(temp, "envpilot.json"), "utf8"));
     expect(parsed.required).toEqual([]);
+  });
+
+  test("pretty output is entirely in English", async () => {
+    const res = await run(["check", fixture, "--fail-on", "never"]);
+    expect(res.stdout).toContain("Found:");
+    expect(res.stdout).toContain("warnings");
+    expect(res.stdout).toContain("fixes available");
+    expect(res.stdout).toContain("variables ·");
+    expect(res.stdout).not.toMatch(/[А-Яа-яЁё]/);
+  });
+
+  test("themes lists system and many selectable themes", async () => {
+    const res = await run(["themes", "--json"]);
+    expect(res.code).toBe(0);
+    const themes = JSON.parse(res.stdout) as Array<{ id: string; name: string; isSystem: boolean; mode: string | null }>;
+    expect(themes[0]).toMatchObject({ id: "system", isSystem: true });
+    expect(themes.length).toBeGreaterThanOrEqual(13);
+    expect(themes.some((t) => t.id === "tokyo-night" && t.mode === "dark")).toBe(true);
+    expect(themes.some((t) => t.mode === "light")).toBe(true);
+    const text = await run(["themes"]);
+    expect(text.stdout).toContain("system");
+    expect(text.stdout).toContain("Tokyo Night");
+  });
+
+  test("config path, init and show use XDG_CONFIG_HOME", async () => {
+    const xdg = mkdtempSync(join(tmpdir(), "envpilot-cli-config-"));
+    temps.push(xdg);
+    const env = { XDG_CONFIG_HOME: xdg };
+    const path = join(xdg, "envpilot", "config.toml");
+
+    const pathRes = await run(["config", "path"], env);
+    expect(pathRes.code).toBe(0);
+    expect(pathRes.stdout.trim()).toBe(path);
+
+    const init = await run(["config", "init"], env);
+    expect(init.code).toBe(0);
+    expect(existsSync(path)).toBe(true);
+    expect(readFileSync(path, "utf8")).toContain('theme = "system"');
+
+    const again = await run(["config", "init"], env);
+    expect(again.code).toBe(2);
+
+    const defaults = await run(["config", "show"], env);
+    expect(defaults.stdout).toContain("Theme: system");
+    expect(defaults.stdout).toContain("Background: on");
+
+    writeFileSync(path, '[ui]\ntheme = "dracula"\nbackground = false\n');
+    const shown = await run(["config", "show"], env);
+    expect(shown.stdout).toContain("Theme: dracula");
+    expect(shown.stdout).toContain("Background: off (transparent)");
+
+    const list = await run(["themes"], env);
+    expect(list.stdout).toContain("* dracula");
+  });
+
+  test("config show reports invalid values as warnings", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "envpilot-cli-badcfg-"));
+    temps.push(dir);
+    const path = join(dir, "config.toml");
+    writeFileSync(path, '[ui]\ntheme = "bogus"\n');
+    const res = await run(["config", "show"], { ENVPILOT_CONFIG: path });
+    expect(res.code).toBe(0);
+    expect(res.stdout).toContain("Theme: system");
+    expect(res.stdout).toContain("Warning:");
+  });
+
+  test("tui validates --theme before launching", async () => {
+    const res = await run(["tui", fixture, "--theme", "bogus"]);
+    expect(res.code).toBe(2);
+    expect(res.stderr).toContain("unknown theme");
   });
 
   test("check on a missing path exits with usage error", async () => {

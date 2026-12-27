@@ -36,16 +36,8 @@ function severityColor(severity: Severity): keyof typeof COLORS {
   return severity === "error" ? "red" : severity === "warning" ? "yellow" : "cyan";
 }
 
-function plural(n: number, one: string, few: string, many: string): string {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return one;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
-  return many;
-}
-
-function countLabel(n: number, color: string, one: string, few: string, many: string, enabled: boolean): string {
-  return paint(`${n} ${plural(n, one, few, many)}`, color as keyof typeof COLORS, enabled);
+function count(n: number, singular: string, plural = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : plural}`;
 }
 
 function groupFindings(findings: Finding[]): Map<string, Finding[]> {
@@ -77,20 +69,18 @@ export function formatPretty(result: AnalysisResult, options: PrettyOptions): st
   const { summary } = result;
 
   lines.push("");
-  lines.push(
-    `${bold("EnvPilot", c)} ${dim(`v${result.engineVersion}`, c)} ${dim("·", c)} ${result.root}`,
-  );
+  lines.push(`${bold("EnvPilot", c)} ${dim(`v${result.engineVersion}`, c)} ${dim("·", c)} ${result.root}`);
   lines.push("");
 
   if (result.findings.length === 0) {
     lines.push(`${paint("✔", "green", c)} No problems found.`);
   } else {
     const counts = [
-      countLabel(summary.errors, "red", "ошибка", "ошибки", "ошибок", c),
-      countLabel(summary.warnings, "yellow", "предупреждение", "предупреждения", "предупреждений", c),
-      countLabel(summary.infos, "cyan", "замечание", "замечания", "замечаний", c),
+      paint(count(summary.errors, "error"), "red", c),
+      paint(count(summary.warnings, "warning"), "yellow", c),
+      paint(count(summary.infos, "info"), "cyan", c),
     ].join(dim(" · ", c));
-    lines.push(`Найдено: ${counts}`);
+    lines.push(`Found: ${counts}`);
     lines.push("");
 
     for (const [file, findings] of groupFindings(result.findings)) {
@@ -110,23 +100,23 @@ export function formatPretty(result: AnalysisResult, options: PrettyOptions): st
   }
 
   const stats = [
-    `${summary.variables} ${plural(summary.variables, "переменная", "переменные", "переменных")}`,
-    `${summary.reads} ${plural(summary.reads, "чтение", "чтения", "чтений")}`,
-    `${summary.files} ${plural(summary.files, "файл", "файла", "файлов")}`,
+    count(summary.variables, "variable"),
+    count(summary.reads, "read"),
+    count(summary.files, "file"),
   ].join(dim(" · ", c));
   lines.push(dim(stats, c));
 
   if (summary.fixes > 0) {
     lines.push("");
     lines.push(
-      `${paint("⚡", "green", c)} Доступно исправлений: ${summary.fixes}. ` +
-        dim("`envpilot fix --write` применит их, `envpilot tui` покажет дифф.", c),
+      `${paint("⚡", "green", c)} ${count(summary.fixes, "fix", "fixes")} available. ` +
+        `Run ${dim("`envpilot fix --write`", c)} to apply them, or ${dim("`envpilot tui`", c)} to review each diff.`,
     );
   }
   if (result.dynamicAccess.length > 0) {
     lines.push(
       dim(
-        `Динамический доступ к env в ${result.dynamicAccess.length} ${plural(result.dynamicAccess.length, "месте", "местах", "местах")}: проверка неиспользуемых ключей ослаблена.`,
+        `Dynamic environment access at ${count(result.dynamicAccess.length, "location")}: unused-key checks are relaxed.`,
         c,
       ),
     );
