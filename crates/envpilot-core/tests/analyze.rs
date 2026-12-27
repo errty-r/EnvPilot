@@ -443,3 +443,218 @@ invalid-format = "warning"
     assert_eq!(required.len(), 1);
     assert_eq!(required[0].variable.as_deref(), Some("REQUIRED_KEY"));
 }
+
+#[test]
+fn optional_reads_and_code_type_hints_are_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        ".env.example",
+        "COUNT=not-a-number\nDEBUG=maybe\nOPTIONAL_DECLARED=\n",
+    );
+    write(root, ".env.local", "COUNT=5\nDEBUG=true\n");
+    write(
+        root,
+        "src/app.ts",
+        r#"
+        const count = Number(process.env.COUNT);
+        const debug = Boolean(process.env.DEBUG);
+        const optionalOnly = process.env.OPTIONAL_FLAG ?? "off";
+        const optionalDeclared = process.env.OPTIONAL_DECLARED || "fallback";
+        const requiredVar = process.env.REQUIRED_VAR;
+        "#,
+    );
+
+    let result = analyze_project(root);
+
+    let count = result.variables.iter().find(|v| v.name == "COUNT").unwrap();
+    assert_eq!(count.value_type, Some(envpilot_core::model::ValueType::Int));
+    assert_eq!(count.type_source.as_deref(), Some("code"));
+    let debug = result.variables.iter().find(|v| v.name == "DEBUG").unwrap();
+    assert_eq!(
+        debug.value_type,
+        Some(envpilot_core::model::ValueType::Bool)
+    );
+    assert_eq!(debug.type_source.as_deref(), Some("code"));
+
+    // The code-derived types make bad example values errors.
+    let invalid: Vec<&str> = rules_for(&result, "invalid-format")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert!(invalid.contains(&"COUNT"), "{:?}", result.findings);
+    assert!(invalid.contains(&"DEBUG"), "{:?}", result.findings);
+
+    // Optional-only reads do not demand declarations or local values.
+    let missing_example: Vec<&str> = rules_for(&result, "missing-example")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert_eq!(missing_example, vec!["REQUIRED_VAR"]);
+    let missing_local: Vec<&str> = rules_for(&result, "missing-local")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert!(
+        !missing_local.contains(&"OPTIONAL_DECLARED"),
+        "{:?}",
+        missing_local
+    );
+}
+
+#[test]
+fn polyglot_sources_dockerfile_gitlab_include_and_workflow_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        ".env.example",
+        "PY_PORT=3000\nRS_PORT=4000\nPY_OPT=value\n",
+    );
+    write(
+        root,
+        "app.py",
+        "import os\nport = int(os.environ['PY_PORT'])\nopt = os.getenv('PY_OPT', 'x')\n",
+    );
+    write(
+        root,
+        "main.go",
+        "package main\nimport \"os\"\nfunc main() { v := os.Getenv(\"GO_VAR\"); x, _ := os.LookupEnv(\"GO_OPT\"); _, _ = v, x }\n",
+    );
+    write(
+        root,
+        "main.rs",
+        "fn main() {\n  let p: u16 = std::env::var(\"RS_PORT\").unwrap().parse::<u16>().unwrap();\n  let o = std::env::var(\"RS_OPT\").unwrap_or_default();\n  let _ = (p, o);\n}\n",
+    );
+    write(
+        root,
+        "Program.cs",
+        "class P { static void Main() { var a = int.Parse(Environment.GetEnvironmentVariable(\"CS_PORT\")); var b = Environment.GetEnvironmentVariable(\"CS_OPT\") ?? \"x\"; } }\n",
+    );
+    write(
+        root,
+        "Dockerfile",
+        "ARG NODE_VERSION=22\nENV DOCKER_FLAG=true\nENV API_BASE=https://api.example.com\n",
+    );
+    write(
+        root,
+        ".gitlab-ci.yml",
+        "include:\n  - local: ci/test.yml\nvariables:\n  GL_ROOT: \"1\"\ntest:\n  script:\n    - echo \"$GL_ROOT $GL_INCLUDED\"\n",
+    );
+    write(
+        root,
+        "ci/test.yml",
+        "variables:\n  GL_INCLUDED: \"included\"\n",
+    );
+    write(
+        root,
+        ".github/workflows/reusable.yml",
+        "name: Reusable\non:\n  workflow_call:\n    secrets:\n      WF_SECRET:\n        required: true\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo \"${{ secrets.WF_SECRET }}\"\n",
+    );
+
+    let result = analyze_project(root);
+
+    let find = |name: &str| result.variables.iter().find(|v| v.name == name);
+
+    // Python read + code-derived int type (name-derived type would be unknown).
+    let py_port = find("PY_PORT").expect("python read");
+    assert!(py_port.presence.code);
+    assert_eq!(
+        py_port.value_type,
+        Some(envpilot_core::model::ValueType::Port)
+    );
+    assert_eq!(py_port.type_source.as_deref(), Some("code"));
+    assert!(
+        py_port
+            .reads
+            .iter()
+            .any(|r| r.source == "python:os.environ")
+    );
+    assert!(find("PY_OPT").is_some_and(|v| v.presence.code));
+    // Go, Rust, C# reads.
+    assert!(find("GO_VAR").is_some_and(|v| v.presence.code));
+    assert!(find("GO_OPT").is_some_and(|v| v.presence.code));
+    let rs_port = find("RS_PORT").expect("rust read");
+    assert!(rs_port.presence.code);
+    assert_eq!(rs_port.type_source.as_deref(), Some("code"));
+    assert!(find("RS_OPT").is_some_and(|v| v.presence.code));
+    let cs_port = find("CS_PORT").expect("csharp read");
+    assert_eq!(cs_port.type_source.as_deref(), Some("code"));
+    assert!(find("CS_OPT").is_some_and(|v| v.presence.code));
+    // Optional reads from Python/Go/Rust/C# are not reported as missing from .env.example.
+    let missing_example: Vec<&str> = rules_for(&result, "missing-example")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    for optional in ["PY_OPT", "GO_OPT", "RS_OPT", "CS_OPT"] {
+        assert!(
+            !missing_example.contains(&optional),
+            "{optional} flagged: {missing_example:?}"
+        );
+    }
+
+    // Dockerfile declarations and presence.
+    let docker_flag = find("DOCKER_FLAG").expect("dockerfile ENV");
+    assert!(docker_flag.presence.dockerfile);
+    assert_eq!(docker_flag.occurrences[0].source, "dockerfile");
+    assert_eq!(docker_flag.occurrences[0].value.as_deref(), Some("true"));
+    assert!(find("NODE_VERSION").is_some_and(|v| v.presence.dockerfile));
+    assert!(
+        result
+            .files
+            .iter()
+            .any(|f| f.path == "Dockerfile" && f.kind == "dockerfile")
+    );
+
+    // GitLab include is followed and its variables are seen as CI declarations.
+    assert!(
+        result
+            .files
+            .iter()
+            .any(|f| f.path == "ci/test.yml" && f.kind == "gitlab-ci")
+    );
+    let gl_included = find("GL_INCLUDED").expect("included gitlab variable");
+    assert!(gl_included.presence.ci);
+    assert!(
+        gl_included
+            .occurrences
+            .iter()
+            .any(|o| o.source == "gitlab" && o.file == "ci/test.yml")
+    );
+
+    // GitHub workflow_call secrets count as provided by CI.
+    let wf = find("WF_SECRET").expect("workflow_call secret");
+    assert!(wf.presence.ci);
+    assert!(
+        wf.occurrences
+            .iter()
+            .any(|o| o.source == "github" && o.service.as_deref() == Some("workflow_call"))
+    );
+}
+
+#[test]
+fn public_prefixed_secrets_are_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        ".env.example",
+        "VITE_API_SECRET=your_secret_here\nNEXT_PUBLIC_API_URL=https://example.com\n",
+    );
+    write(
+        root,
+        "src/config.ts",
+        "export const secret = import.meta.env.VITE_API_SECRET; export const url = import.meta.env.NEXT_PUBLIC_API_URL;\n",
+    );
+    let result = analyze_project(root);
+    let public: Vec<&str> = rules_for(&result, "public-secret")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert_eq!(public, vec!["VITE_API_SECRET"]);
+    assert_eq!(
+        rules_for(&result, "public-secret")[0].severity,
+        Severity::Error
+    );
+}
