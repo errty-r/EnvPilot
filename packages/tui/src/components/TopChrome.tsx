@@ -91,11 +91,11 @@ export function TopChrome({
           : C.cyan;
 
   return (
-    <box flexDirection="row" height={3} backgroundColor={fill(C.bg)}>
+    <box flexDirection="row" height={2} backgroundColor={fill(C.bg)}>
       <box
         width={filterPaneWidth}
-        height={3}
-        border
+        height={2}
+        border={["top", "left", "right"]}
         borderStyle={border}
         borderColor={searchOpen ? C.borderFocus : C.border}
         title={searchOpen ? " Filter · search " : " Filter "}
@@ -123,8 +123,8 @@ export function TopChrome({
       </box>
       <box
         width={statusPaneWidth}
-        height={3}
-        border
+        height={2}
+        border={["top", "left", "right"]}
         borderStyle={border}
         borderColor={C.border}
         title={statusPaneTitle}

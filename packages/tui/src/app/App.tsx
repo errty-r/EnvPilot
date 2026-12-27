@@ -83,7 +83,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
 
   const result = engine.result;
   const { overlay, paletteCommands, fixLines } = actions;
-  const mainHeight = Math.max(1, height - 4);
+  const mainHeight = Math.max(1, height - 3);
   const hints: KeyHint[] = footerHints(overlay, dashboard.searchOpen);
   const status =
     overlay || dashboard.searchOpen
