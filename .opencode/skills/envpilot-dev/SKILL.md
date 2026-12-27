@@ -75,10 +75,7 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   Coverage is focusable but read-only (`Sort: —`, `Visible: 6`; arrows/sort no-op).
   Keep Coverage compact and do not duplicate severity totals inside Findings (they
   live in Status).
-- Chrome is full-bleed with single-line shared separators: upper panes (top bar,
-  Variables, Files, Coverage) omit their bottom border so the next pane's top
-  border separates them; top row height is 2, bottom-row panes keep their outer
-  bottom border. The two adjacent top panes are `Filter` (active
+- Chrome is full-bleed with two adjacent bordered top panes: `Filter` (active
   filters + focused pane's sort/visible, grows 44–56% to fit) and `Status · <path>`
   (live + counts, notices, or search hint/match counts). No separate Search window:
   `/` turns Filter into the active input (`Filter · search`, `Search: …▌`) and
