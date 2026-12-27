@@ -668,18 +668,15 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
     let mut config_findings: Vec<Finding> = Vec::new();
 
     let config = match Config::load(&root) {
-        Ok(cfg) => cfg,
-        Err(message) => {
+        Ok(loaded) => loaded.config,
+        Err(err) => {
             config_findings.push(Finding {
                 rule: "config-error".into(),
                 severity: Severity::Error,
-                message,
-                hint: Some(format!(
-                    "Fix {} or remove it to use defaults",
-                    config::CONFIG_FILE
-                )),
+                message: err.message,
+                hint: Some(format!("Fix {} or remove it to use defaults", err.file)),
                 variable: None,
-                file: Some(config::CONFIG_FILE.into()),
+                file: Some(err.file.into()),
                 line: None,
                 column: None,
                 source: Some("config".into()),

@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub const CONFIG_FILE: &str = "envpilot.json";
+pub const CONFIG_FILE_TOML: &str = "envpilot.toml";
+pub const CONFIG_FILE_JSON: &str = "envpilot.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -37,7 +38,7 @@ impl TypeSpec {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// Type overrides per variable, e.g. `{ "API_URL": "url" }`.
+    /// Type overrides per variable, e.g. `[types] API_URL = "url"`.
     pub types: BTreeMap<String, TypeSpec>,
     /// Variables that must be present and non-empty in local env files.
     pub required: Vec<String>,
@@ -49,21 +50,72 @@ pub struct Config {
     pub exclude: Vec<String>,
 }
 
+/// Result of loading project configuration, including which file it came from.
+#[derive(Debug, Clone)]
+pub struct LoadedConfig {
+    pub config: Config,
+    /// File name relative to the project root (`envpilot.toml` or `envpilot.json`).
+    pub source: Option<&'static str>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ConfigError {
+    pub file: &'static str,
+    pub message: String,
+}
+
 impl Config {
-    pub fn load(root: &Path) -> Result<Config, String> {
-        let path = root.join(CONFIG_FILE);
-        if !path.is_file() {
-            return Ok(Config::default());
+    /// Loads project configuration. `envpilot.toml` takes precedence over the
+    /// legacy `envpilot.json`; when neither exists, defaults are returned.
+    pub fn load(root: &Path) -> Result<LoadedConfig, ConfigError> {
+        let toml_path = root.join(CONFIG_FILE_TOML);
+        if toml_path.is_file() {
+            let text = std::fs::read_to_string(&toml_path).map_err(|e| ConfigError {
+                file: CONFIG_FILE_TOML,
+                message: format!("cannot read {CONFIG_FILE_TOML}: {e}"),
+            })?;
+            let cfg: Config = toml::from_str(&text).map_err(|e| ConfigError {
+                file: CONFIG_FILE_TOML,
+                message: format!("invalid {CONFIG_FILE_TOML}: {e}"),
+            })?;
+            cfg.validate(CONFIG_FILE_TOML)?;
+            return Ok(LoadedConfig {
+                config: cfg,
+                source: Some(CONFIG_FILE_TOML),
+            });
         }
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("cannot read {CONFIG_FILE}: {e}"))?;
-        let cfg: Config =
-            serde_json::from_str(&text).map_err(|e| format!("invalid {CONFIG_FILE}: {e}"))?;
-        for (name, spec) in &cfg.types {
-            spec.to_value_type()
-                .map_err(|e| format!("invalid type for `{name}`: {e}"))?;
+
+        let json_path = root.join(CONFIG_FILE_JSON);
+        if json_path.is_file() {
+            let text = std::fs::read_to_string(&json_path).map_err(|e| ConfigError {
+                file: CONFIG_FILE_JSON,
+                message: format!("cannot read {CONFIG_FILE_JSON}: {e}"),
+            })?;
+            let cfg: Config = serde_json::from_str(&text).map_err(|e| ConfigError {
+                file: CONFIG_FILE_JSON,
+                message: format!("invalid {CONFIG_FILE_JSON}: {e}"),
+            })?;
+            cfg.validate(CONFIG_FILE_JSON)?;
+            return Ok(LoadedConfig {
+                config: cfg,
+                source: Some(CONFIG_FILE_JSON),
+            });
         }
-        Ok(cfg)
+
+        Ok(LoadedConfig {
+            config: Config::default(),
+            source: None,
+        })
+    }
+
+    fn validate(&self, file: &'static str) -> Result<(), ConfigError> {
+        for (name, spec) in &self.types {
+            spec.to_value_type().map_err(|e| ConfigError {
+                file,
+                message: format!("invalid type for `{name}`: {e}"),
+            })?;
+        }
+        Ok(())
     }
 
     pub fn is_ignored(&self, rule: &str, variable: Option<&str>) -> bool {
@@ -90,7 +142,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deserializes_config() {
+    fn deserializes_json_config() {
         let cfg: Config = serde_json::from_str(
             r#"{
               "types": { "API_URL": "url", "NODE_ENV": { "enum": ["development", "production"] } },
@@ -110,5 +162,112 @@ mod tests {
         assert!(cfg.is_ignored("unused-example", Some("BAR")));
         assert!(!cfg.is_ignored("unused-example", Some("FOO")));
         assert!(!cfg.is_ignored("unused-example", None));
+    }
+
+    #[test]
+    fn deserializes_toml_config() {
+        let cfg: Config = toml::from_str(
+            r#"
+              required = ["DATABASE_URL"]
+              ignore = ["missing-ci:OPTIONAL", "dynamic-access"]
+              exclude = ["vendor", "fixtures"]
+
+              [types]
+              API_URL = "url"
+              PORT = "port"
+              NODE_ENV = { enum = ["development", "test", "production"] }
+
+              [severity]
+              missing-ci = "info"
+              unused-example = "error"
+            "#,
+        )
+        .unwrap();
+        assert_eq!(cfg.required, vec!["DATABASE_URL"]);
+        assert!(cfg.is_ignored("missing-ci", Some("OPTIONAL")));
+        assert!(cfg.is_ignored("dynamic-access", None));
+        assert!(cfg.is_excluded("vendor/lib/x"));
+        assert!(!cfg.is_excluded("src/vendor.ts"));
+        assert!(matches!(
+            cfg.types.get("API_URL").unwrap().to_value_type().unwrap(),
+            ValueType::Url
+        ));
+        assert_eq!(
+            cfg.types.get("NODE_ENV").unwrap().to_value_type().unwrap(),
+            ValueType::Enum(vec![
+                "development".into(),
+                "test".into(),
+                "production".into()
+            ])
+        );
+        assert_eq!(
+            cfg.severity_for("missing-ci", Severity::Warning),
+            Severity::Info
+        );
+        assert_eq!(
+            cfg.severity_for("unused-example", Severity::Warning),
+            Severity::Error
+        );
+    }
+
+    #[test]
+    fn toml_takes_precedence_over_json() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(CONFIG_FILE_TOML),
+            "required = [\"FROM_TOML\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join(CONFIG_FILE_JSON),
+            "{\"required\": [\"FROM_JSON\"]}",
+        )
+        .unwrap();
+        let loaded = Config::load(dir.path()).unwrap();
+        assert_eq!(loaded.source, Some(CONFIG_FILE_TOML));
+        assert_eq!(loaded.config.required, vec!["FROM_TOML"]);
+    }
+
+    #[test]
+    fn loads_json_when_no_toml_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(CONFIG_FILE_JSON),
+            "{\"required\": [\"FROM_JSON\"]}",
+        )
+        .unwrap();
+        let loaded = Config::load(dir.path()).unwrap();
+        assert_eq!(loaded.source, Some(CONFIG_FILE_JSON));
+        assert_eq!(loaded.config.required, vec!["FROM_JSON"]);
+    }
+
+    #[test]
+    fn invalid_toml_reports_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(CONFIG_FILE_TOML), "required = [").unwrap();
+        let err = Config::load(dir.path()).unwrap_err();
+        assert_eq!(err.file, CONFIG_FILE_TOML);
+        assert!(err.message.contains("invalid envpilot.toml"));
+    }
+
+    #[test]
+    fn unknown_type_in_toml_reports_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(CONFIG_FILE_TOML),
+            "[types]\nFOO = \"banana\"\n",
+        )
+        .unwrap();
+        let err = Config::load(dir.path()).unwrap_err();
+        assert_eq!(err.file, CONFIG_FILE_TOML);
+        assert!(err.message.contains("unknown type `banana`"));
+    }
+
+    #[test]
+    fn missing_config_uses_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let loaded = Config::load(dir.path()).unwrap();
+        assert!(loaded.source.is_none());
+        assert!(loaded.config.types.is_empty());
     }
 }
