@@ -1,0 +1,71 @@
+---
+name: envpilot-dev
+description: Build, run and verify the EnvPilot workspace (Rust core + engine, TS CLI/TUI). Use when changing anything in this repository, running tests, debugging analysis output, or building dist/ binaries.
+---
+
+# EnvPilot development workflow
+
+EnvPilot is a Bun + Rust workspace. Read `AGENTS.md` first for architecture and
+invariants. Layering: `crates/envpilot-core` ← `crates/envpilot-engine` ←
+`packages/engine` ← `packages/cli` / `packages/tui`.
+
+## Inner loop
+
+```sh
+cargo test -p envpilot-core                  # fast: rules, parsers, fixes
+cargo test --workspace                       # + engine unit tests
+cargo build -p envpilot-engine               # debug binary used by TS clients
+bun run typecheck                            # tsc --noEmit, whole workspace
+bun test                                     # TS tests; needs the engine binary
+```
+
+Run the tools from source:
+
+```sh
+bun run packages/cli/src/index.ts check fixtures/basic --no-color
+bun run packages/cli/src/index.ts check fixtures/basic --format json --fail-on never
+bun run packages/cli/src/index.ts fix fixtures/basic            # dry-run preview
+bun run packages/tui/src/index.tsx fixtures/basic               # interactive TTY only
+```
+
+To exercise the TUI without a real terminal, use `script` with a pipe:
+
+```sh
+rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
+(sleep 2; printf 'j'; sleep 0.2; printf '\r'; sleep 0.8; printf 'y'; sleep 1; printf 'q'; sleep 0.2) \
+  | timeout 20 script -qec "bun run packages/tui/src/index.tsx /tmp/ep-tui" /tmp/tui.log
+```
+
+## Full build (dist/)
+
+```sh
+bun run build            # cargo release + scripts/build.ts -> dist/{envpilot,envpilot-tui,envpilot-engine}
+bun run scripts/build.ts # reuse existing release engine (cargo build still runs; harmless)
+```
+
+Compiled binaries resolve `envpilot-engine` from the same directory. Override with
+`ENVPILOT_ENGINE=/path/to/engine`. `envpilot tui` finds `envpilot-tui` next to
+itself, or falls back to the workspace source entry in a dev checkout.
+
+## Debugging tips
+
+- The engine is stateless per request except the watcher. To inspect exact output:
+  `./target/debug/envpilot-engine analyze fixtures/basic | python3 -m json.tool`.
+- In a dev checkout the TS client prefers `target/debug/envpilot-engine` over
+  `target/release` (so a stale release build cannot mask your changes). Run
+  `cargo build -p envpilot-engine` after every Rust edit.
+- Per-file code-read cache lives in `~/.cache/envpilot/<hash>/code-cache.json`.
+  Delete that file or bump `CACHE_VERSION` in `crates/envpilot-core/src/scanner.rs`
+  after changing extraction logic.
+- Fix backups are written under `~/.cache/envpilot/<hash>/backups/<timestamp>/`.
+- `fixtures/basic/.env.local` is intentionally committed (negated in root
+  `.gitignore`) and is used by both Rust and TS tests. Do not mutate fixtures in
+  tests — copy them to a temp directory first.
+
+## Before handing off
+
+1. `cargo test --workspace` passes.
+2. `cargo build -p envpilot-engine` succeeds (TS tests use the debug binary).
+3. `bun run typecheck` and `bun test` pass.
+4. If behavior or UI changed, run the CLI/TUI against `fixtures/basic` (or a temp
+   copy when applying fixes) and check the rendered output.
