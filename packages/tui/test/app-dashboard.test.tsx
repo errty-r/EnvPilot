@@ -157,12 +157,12 @@ describe("views: files, rules and variable filtering", () => {
     await waitForText(setup, "Source coverage");
     await focusPane(setup, "findings");
     const initial = await waitForText(setup, "of 24 · ↑↓");
-    expect(initial).toContain("│ 1–");
+    expect(initial).toContain("│ 1–12 of 24 · ↑↓");
     expect(initial).toContain("VAR_01");
     expect(initial).toContain("4: [Findings] · 24");
 
     for (let i = 0; i < 23; i++) setup.mockInput.pressArrow("down");
-    const end = await waitForText(setup, "14–24 of 24 · ↑↓");
+    const end = await waitForText(setup, "13–24 of 24 · ↑↓");
     expect(end).toContain("VAR_24");
     expect(end).toContain("4: [Findings] · 24");
   });

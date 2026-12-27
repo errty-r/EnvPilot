@@ -215,14 +215,17 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   palette (`Rule help for selection`, no key hint) and opens as a regular
   `DetailsPanel` titled `Rule help · <rule>`, never as a separate context popup.
   Keep the footer, help overlay and palette commands in sync.
-- Chrome is full-bleed and densely tiled: panes are flush with the terminal edges,
-  butt together with **zero gap rows/columns**, and the top row (height 3) sits
-  directly above the grid with no blank line. Every dashboard pane uses the same
-  horizontal inset: 1 cell after the left border and 0 cells before the right
-  border (overlays such as `HelpPanel`/`DetailsPanel` keep 1-cell inner padding on
-  both sides). Top panes get the inset from `paddingLeft={1}`, focusable overview
-  panes from a 1-cell selection marker/header/empty-state prefix (`▸` or space; no
-  extra padding), and coverage from one leading space. The two top panes are
+- Chrome is full-bleed and densely tiled with **single-line shared separators**:
+  panes are flush with the terminal edges and have no gap rows/columns. Upper panes
+  (Filter/Status, Variables, Files, Coverage) omit their bottom border, so the next
+  pane's top border is the only horizontal separator between stacked sections; the
+  top row is therefore 2 rows tall (border + content). Bottom-row panes keep their
+  outer bottom border. Every dashboard pane uses the same horizontal inset: 1 cell
+  after the left border and 0 cells before the right border (overlays such as
+  `HelpPanel`/`DetailsPanel` keep 1-cell inner padding on both sides). Top panes get
+  the inset from `paddingLeft={1}`, focusable overview panes from a 1-cell selection
+  marker/header/empty-state prefix (`▸` or space; no extra padding), and coverage
+  from one leading space. The two top panes are
   `Filter` (active search/kind/file/rule filters plus the focused pane's sort and
   visible count, growing 44–56% of the width to fit; search turns it into the
   active input with title `Filter · search`)

@@ -35,8 +35,8 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain("0 infos");
     // Five sections, swapped so Variables is top-left and Findings bottom-left.
     const lines = frame.split("\n");
-    expect(lines[3]!.startsWith("╭─ ▸ 1: [Variables] · 3 ─")).toBe(true);
-    expect(lines[3]).toContain("╮╭─ 2: [Files] · 2 ─");
+    expect(lines[2]!.startsWith("╭─ ▸ 1: [Variables] · 3 ─")).toBe(true);
+    expect(lines[2]).toContain("╮╭─ 2: [Files] · 2 ─");
     expect(frame).toContain("╭─ 3: [Source coverage] ─");
     expect(frame).toContain("╭─ 4: [Findings] · 2 ─");
     expect(frame).toContain("╭─ 5: [Rules] · 4 ─");
@@ -57,9 +57,10 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).not.toContain("│  VARIABLE");
     expect(frame).toContain("│ example");
     expect(frame).toContain("│ .env.example");
-    // Zero gaps between sections: top-row panes butt together and no blank rows.
-    expect(lines[2]).toContain("╯╰");
-    expect(lines[3]).toContain("╮╭");
+    // Shared separators: panes butt together with no blank rows; only the outer
+    // bottom border line contains ╰ (all inner vertical separators are single lines).
+    expect(lines[2]).toContain("╮╭");
+    expect(lines.filter((line) => line.includes("╰"))).toHaveLength(1);
     expect(lines.slice(0, -1).every((line) => line.trim().length > 0)).toBe(true);
     expect(frame).toContain("↑↓ move");
     expect(frame).toContain("Tab pane");
