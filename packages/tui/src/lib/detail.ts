@@ -271,7 +271,7 @@ export function buildFileDetail(
     out.push([{ text: `  … ${fileFindings.length - limit} more`, color: colors.faint }]);
   }
   out.push(blankLine());
-  pushWrapped(out, "Enter opens these findings in the Findings view.", width, colors.faint);
+  pushWrapped(out, "Enter filters Findings by this file.", width, colors.faint);
   return out;
 }
 
@@ -311,6 +311,6 @@ export function buildRuleDetail(
   pushWrapped(out, `ignore = ["${item.id}"]`, width, colors.green);
   pushWrapped(out, `ignore = ["${item.id}:VARIABLE"]`, width, colors.green);
   out.push(blankLine());
-  pushWrapped(out, "Enter filters findings by this rule · i ignores it · ? opens full help.", width, colors.faint);
+  pushWrapped(out, "Enter filters Findings by this rule · i ignores it · ? opens full help.", width, colors.faint);
   return out;
 }

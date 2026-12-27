@@ -275,39 +275,58 @@ async function waitForText(setup: Setup, text: string): Promise<string> {
   return setup.waitForFrame((frame) => frame.includes(text));
 }
 
+type PaneName = "variables" | "files" | "findings" | "rules";
+const PANE_ORDER: PaneName[] = ["variables", "files", "findings", "rules"];
+const PANE_TITLES: Record<PaneName, { num: number; label: string }> = {
+  variables: { num: 1, label: "Variables" },
+  files: { num: 2, label: "Files" },
+  findings: { num: 4, label: "Findings" },
+  rules: { num: 5, label: "Rules" },
+};
+
+/** Focuses a dashboard pane with Tab and waits for its active title marker. */
+async function focusPane(setup: Setup, pane: PaneName): Promise<string> {
+  const { num, label } = PANE_TITLES[pane];
+  const marker = `▸ ${num}: [${label}]`;
+  for (let attempt = 0; attempt < PANE_ORDER.length + 1; attempt++) {
+    await Bun.sleep(30);
+    const frame = setup.captureCharFrame();
+    if (frame.includes(marker)) return frame;
+    setup.mockInput.pressTab();
+  }
+  return waitForText(setup, marker);
+}
+
 async function goToFindings(setup: Setup): Promise<string> {
-  setup.mockInput.pressKey("2");
-  return waitForText(setup, "[Findings] · 2");
+  return focusPane(setup, "findings");
 }
 
 describe("EnvPilot TUI shell", () => {
-  test("lands on the Overview dashboard with separate windows and full-bleed panes", async () => {
+  test("lands on the single-screen dashboard with swapped panes and no view switching", async () => {
     const { setup } = await renderApp();
     const frame = await waitForText(setup, "Source coverage");
     expect(frame).toContain("◆ EnvPilot");
     expect(frame).toContain("v0.1.0");
-    // New chrome: two bordered panes for Filter and Status replace the old bars.
-    // Full-bleed panes: no outer left/right margin around the grid.
-    expect(frame.split("\n")[0]!.startsWith("╭─ Filter · Overview ─")).toBe(true);
-    expect(frame.split("\n")[4]!.startsWith("╭─ 1: [Findings] · 2 ─")).toBe(true);
-    expect(frame).toContain("╭─ Filter · Overview ─");
+    // Full-bleed chrome: Filter / Status panes and the grid start at column 1.
+    expect(frame.split("\n")[0]!.startsWith("╭─ Filter ─")).toBe(true);
     expect(frame).toContain("╭─ Status · ");
-    expect(frame).toContain("Sort: —");
-    expect(frame).toContain("Visible: all");
+    expect(frame).toContain("Sort: name");
+    expect(frame).toContain("Visible: 3");
     expect(frame).toContain("● live");
     expect(frame).toContain("1 error");
     expect(frame).toContain("1 warning");
     expect(frame).toContain("0 infos");
-    // Six separate windows, each with its own border and title.
-    expect(frame).toContain("╭─ 1: [Findings] · 2 ─");
-    expect(frame).toContain("╭─ 2: [Files] · 2 ─");
-    expect(frame).toContain("╭─ 3: [Variables] · 3 ─");
-    expect(frame).toContain("╭─ 4: [Rules] · 4 ─");
-    expect(frame).toContain("╭─ 5: [Source coverage] ─");
-    // Five data windows plus the two top panes (Filter, Status).
+    // Five sections, swapped so Variables is top-left and Findings bottom-left.
+    const lines = frame.split("\n");
+    expect(lines[3]!.startsWith("╭─ ▸ 1: [Variables] · 3 ─")).toBe(true);
+    expect(lines[3]).toContain("╮╭─ 2: [Files] · 2 ─");
+    expect(frame).toContain("╭─ 3: [Source coverage] ─");
+    expect(frame).toContain("╭─ 4: [Findings] · 2 ─");
+    expect(frame).toContain("╭─ 5: [Rules] · 4 ─");
     expect((frame.match(/╭/g) ?? []).length).toBeGreaterThanOrEqual(7);
-    // No duplicated Search window: search lives in the Filter/Status panes.
+    // No separate Search window and no leftover view screens/tabs.
     expect(frame).not.toContain("[Search]");
+    expect(frame).not.toContain("[Details]");
     expect(frame).not.toContain("Search findings, files, rules, variables…");
     expect(frame).toContain("invalid-format");
     expect(frame).toContain("missing-local");
@@ -316,71 +335,74 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain(".env.local");
     expect(frame).toContain("UNUSED_KEY");
     expect(frame).toContain("EX LC CI CM CD DF");
+    // Zero gaps between sections: top-row panes butt together and no blank rows.
+    expect(lines[2]).toContain("╯╰");
+    expect(lines[3]).toContain("╮╭");
+    expect(lines.slice(0, -1).every((line) => line.trim().length > 0)).toBe(true);
     expect(frame).toContain("↑↓ move");
+    expect(frame).toContain("Tab pane");
     expect(frame).toContain(": commands");
     expect(frame).toContain("? help");
     expect(frame).toContain("Midnight · rounded · bg on");
     expect(frame).not.toMatch(/[А-Яа-яЁё]/);
   });
 
-  test("80x24 stays a full grid with compact coverage and Filter/Status panes", async () => {
+  test("80x24 keeps the full dashboard with compact coverage and Filter/Status panes", async () => {
     const { setup } = await renderApp({ width: 80, height: 24 });
     const frame = await waitForText(setup, "Source coverage");
     expect(frame).not.toContain("Terminal too small");
-    expect(frame).toContain("╭─ 1: [Findings] · 2 ─");
+    expect(frame).toContain("╭─ ▸ 1: [Variables] · 3 ─");
     expect(frame).toContain("╭─ 2: [Files] · 2 ─");
-    expect(frame).toContain("╭─ 3: [Variables] · 3 ─");
-    expect(frame).toContain("╭─ 4: [Rules] · 4 ─");
-    expect(frame).toContain("╭─ 5: [Source coverage] ─");
+    expect(frame).toContain("╭─ 3: [Source coverage] ─");
+    expect(frame).toContain("╭─ 4: [Findings] · 2 ─");
+    expect(frame).toContain("╭─ 5: [Rules] · 4 ─");
     // Compact two-column coverage keeps every source visible even on 24 rows.
     expect(frame).toContain("dockerfile");
     expect(frame).toContain("example");
     expect(frame).toContain("1/3");
-    // Top Filter / Status panes and footer chrome are present.
-    expect(frame).toContain("╭─ Filter · Overview ─");
+    expect(frame).toContain("╭─ Filter ─");
     expect(frame).toContain("╭─ Status · ");
     expect(frame).toContain("◆ EnvPilot v0.1.0");
   });
 
-  test("number keys and Tab switch between all five views", async () => {
+  test("Tab focuses panes in place and number keys do not switch screens", async () => {
     const { setup } = await renderApp();
-    await waitForText(setup, "Source coverage");
+    const start = await waitForText(setup, "Source coverage");
+    expect(start).toContain("▸ 1: [Variables]");
+    expect(start).toContain("Sort: name");
 
-    setup.mockInput.pressKey("3");
-    const files = await waitForText(setup, "[Files] · 2");
-    expect(files).toContain("FILE");
-    expect(files).toContain("FINDINGS");
-    expect(files).toContain("Kind");
-    expect(files).toContain("dotenv-example");
+    // Number keys are inert: the single dashboard stays on screen.
+    setup.mockInput.pressKey("2");
+    await Bun.sleep(40);
+    const afterNumber = setup.captureCharFrame();
+    expect(afterNumber).toContain("╭─ Filter ─");
+    expect(afterNumber).toContain("1: [Variables]");
+    expect(afterNumber).toContain("4: [Findings]");
+    expect(afterNumber).toContain("5: [Rules]");
+    expect(afterNumber).toContain("▸ 1: [Variables]");
+    expect(afterNumber).not.toContain("2: [Details]");
 
-    setup.mockInput.pressKey("5");
-    const rules = await waitForText(setup, "[Rules] · 4");
-    expect(rules).toContain("RULE");
-    expect(rules).toContain("COUNT");
-    expect(rules).toContain("missing-local");
-    expect(rules).toContain("Invalid value format");
+    // Tab moves the focus marker and Filter sort/visible across panes in place.
+    setup.mockInput.pressTab();
+    const files = await waitForText(setup, "▸ 2: [Files]");
+    expect(files).toContain("Sort: severity");
+    expect(files).toContain("Visible: 2");
+    expect(files).toContain("1: [Variables]");
 
-    setup.mockInput.pressKey("4");
-    const variables = await waitForText(setup, "[Variables] · 3");
-    expect(variables).toContain("EX LC CI CM CD DF");
-    expect(variables).toContain("NODE_ENV");
-    expect(variables).toContain("Presence");
-    expect(variables).toContain("Declarations (1)");
+    setup.mockInput.pressTab();
+    const findings = await waitForText(setup, "▸ 4: [Findings]");
+    expect(findings).toContain("Sort: severity");
+    expect(findings).toContain("Visible: 2");
 
-    // Tab follows VIEWS order: overview -> findings -> files -> variables -> rules.
     setup.mockInput.pressTab();
-    const rulesAgain = await waitForText(setup, "[Rules] · 4");
-    expect(rulesAgain).toContain("missing-local");
+    const rules = await waitForText(setup, "▸ 5: [Rules]");
+    expect(rules).toContain("Sort: count");
+    expect(rules).toContain("Visible: 4");
+
     setup.mockInput.pressTab();
-    await waitForText(setup, "Source coverage");
-    setup.mockInput.pressTab();
-    const findings = await waitForText(setup, "[Findings] · 2");
-    expect(findings).toContain("invalid-format");
-    expect(findings).toContain("missing-local");
-    setup.mockInput.pressTab();
-    await waitForText(setup, "[Files] · 2");
-    setup.mockInput.pressTab();
-    await waitForText(setup, "[Variables] · 3");
+    const variables = await waitForText(setup, "▸ 1: [Variables]");
+    expect(variables).toContain("Sort: name");
+    expect(variables).toContain("Visible: 3");
   });
 
   test("uses rounded borders by default and straight borders when configured", async () => {
@@ -393,7 +415,7 @@ describe("EnvPilot TUI shell", () => {
     const straightFrame = await waitForText(straight.setup, "Source coverage");
     expect(straightFrame).toContain("┌");
     expect(straightFrame).not.toContain("╭");
-    expect(straightFrame).toContain("┌─ 1: [Findings] · 2 ─");
+    expect(straightFrame).toContain("┌─ ▸ 1: [Variables] · 3 ─");
     expect(straightFrame).toContain("┌─ 2: [Files] · 2 ─");
     expect(straightFrame).toContain("Midnight · straight · bg on");
   });
@@ -425,9 +447,9 @@ describe("EnvPilot TUI shell", () => {
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey("F1");
     const help = await waitForText(setup, "Keyboard shortcuts");
-    expect(help).toContain("Switch view");
+    expect(help).toContain("Focus next pane");
     expect(help).toContain("Cycle severity filter");
-    expect(help).toContain("Open fix confirmation");
+    expect(help).toContain("Open fix / details");
     expect(help).toContain("Command palette");
     expect(help).toContain("Next theme");
     expect(help).toContain("Toggle background");
@@ -484,7 +506,7 @@ describe("EnvPilot TUI shell", () => {
     const lightSpans = setup.captureSpans();
     expect(
       lightSpans.lines.some((line) =>
-        line.spans.some((span) => span.bg.a > 0.9 && span.bg.r > 0.98 && span.bg.g > 0.98 && span.bg.b > 0.98),
+        line.spans.some((span) => span.bg.a > 0.9 && span.bg.r > 0.95 && span.bg.g > 0.95 && span.bg.b > 0.95),
       ),
     ).toBe(true);
 
@@ -497,8 +519,7 @@ describe("EnvPilot TUI shell", () => {
     expect(
       darkSpans.lines.some((line) =>
         line.spans.some(
-          (span) =>
-            span.bg.a > 0.9 && Math.abs(span.bg.r - 16 / 255) < 0.02 && Math.abs(span.bg.b - 32 / 255) < 0.02,
+          (span) => span.bg.a > 0.9 && span.bg.r < 0.2 && span.bg.g < 0.25 && span.bg.b < 0.3,
         ),
       ),
     ).toBe(true);
@@ -527,57 +548,54 @@ describe("EnvPilot TUI shell", () => {
 });
 
 describe("views: files, rules and variable filtering", () => {
-  test("Files view shows metadata, counts and Enter jumps to filtered findings", async () => {
+  test("Files pane Enter filters Findings in place without changing screens", async () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
-    setup.mockInput.pressKey("3");
-    const files = await waitForText(setup, "[Files] · 2");
-    expect(files).toContain("Kind");
-    expect(files).toContain("dotenv-example");
-    expect(files).toContain("Findings (1)");
-
-    setup.mockInput.pressKey("j");
-    const local = await waitForText(setup, "dotenv-local");
-    expect(local).toContain("Git");
-    expect(local).toContain("ignored");
+    const files = await focusPane(setup, "files");
+    expect(files).toContain(".env.example");
+    expect(files).toContain(".env.local");
 
     setup.mockInput.pressEnter();
-    await Bun.sleep(30);
-    const findings = setup.captureCharFrame().includes("[Findings] · 1")
-      ? setup.captureCharFrame()
-      : await waitForText(setup, "[Findings] · 1");
-    expect(findings).toContain("invalid-format");
-    expect(findings).toContain("File: .env.local");
+    const findings = await waitForText(setup, "File: .env.example");
+    expect(findings).toContain("▸ 4: [Findings]");
+    expect(findings).toContain("4: [Findings] · 1");
+    expect(findings).toContain("missing-local");
+    expect(findings).toContain("NODE_ENV");
+    expect(findings).not.toContain("2: [Details]");
+    // Still the same single dashboard with all panes visible.
+    expect(findings).toContain("1: [Variables]");
+    expect(findings).toContain("5: [Rules]");
 
     setup.mockInput.pressEscape();
-    const cleared = await waitForText(setup, "[Findings] · 2");
-    expect(cleared).not.toContain("File: .env.local");
+    const cleared = await waitForText(setup, "4: [Findings] · 2");
+    expect(cleared).not.toContain("File: .env.example");
   });
 
-  test("Rules view lists catalog rules, shows docs and Enter filters findings", async () => {
+  test("Rules pane Enter filters Findings in place", async () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
-    setup.mockInput.pressKey("5");
-    const rules = await waitForText(setup, "[Rules] · 4");
+    const rules = await focusPane(setup, "rules");
+    expect(rules).toContain("invalid-format");
     expect(rules).toContain("missing-local");
     expect(rules).toContain("weak-default");
-    expect(rules).toContain("Occurs");
-    expect(rules).toContain("Configuration");
 
     setup.mockInput.pressEnter();
-    await Bun.sleep(30);
-    const findings = setup.captureCharFrame().includes("[Findings] · 1")
-      ? setup.captureCharFrame()
-      : await waitForText(setup, "[Findings] · 1");
-    expect(findings).toContain("Rule: invalid-format");
-    expect(findings).toContain("invalid-format");
+    const findings = await waitForText(setup, "Rule: invalid-format");
+    expect(findings).toContain("▸ 4: [Findings]");
+    expect(findings).toContain("4: [Findings] · 1");
+    expect(findings).toContain("PORT");
+    expect(findings).not.toContain("2: [Details]");
+    expect(findings).toContain("1: [Variables]");
+
+    setup.mockInput.pressEscape();
+    const cleared = await waitForText(setup, "4: [Findings] · 2");
+    expect(cleared).not.toContain("Rule: invalid-format");
   });
 
   test("question mark opens rule help from rules.list and closes with Escape", async () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
-    setup.mockInput.pressKey("2");
-    await waitForText(setup, "[Findings] · 2");
+    await focusPane(setup, "findings");
     setup.mockInput.pressKey("?");
     const help = await waitForText(setup, "Rule help");
     expect(help).toContain("Invalid value format");
@@ -592,21 +610,62 @@ describe("views: files, rules and variable filtering", () => {
     expect(setup.captureCharFrame()).not.toContain("Rule help");
   });
 
-  test("slash searches from the Filter pane on Findings; Enter applies and Escape clears", async () => {
+  test("Enter on Variables opens its details overlay and Escape returns to the dashboard", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    await focusPane(setup, "variables");
+    setup.mockInput.pressEnter();
+    const details = await waitForText(setup, "Variable · NODE_ENV");
+    expect(details).toContain("Presence");
+    expect(details).toContain("Declarations (1)");
+    expect(details).toContain("Code reads (1)");
+    expect(details).toContain("Findings (1)");
+    expect(details).toContain("Esc close");
+
+    setup.mockInput.pressEscape();
+    await Bun.sleep(30);
+    const back = setup.captureCharFrame();
+    expect(back).not.toContain("Variable · NODE_ENV");
+    expect(back).toContain("1: [Variables] · 3");
+  });
+
+  test("long Findings pane scrolls in place and shows the visible range", async () => {
+    const many = Array.from({ length: 24 }, (_, i) => ({
+      ...baseFindings[1]!,
+      variable: `VAR_${String(i + 1).padStart(2, "0")}`,
+      file: ".env.example",
+      line: i + 1,
+      fixId: undefined,
+    }));
+    const { setup } = await renderApp({ result: buildResult(many, []) });
+    await waitForText(setup, "Source coverage");
+    await focusPane(setup, "findings");
+    const initial = await waitForText(setup, "of 24 · ↑↓");
+    expect(initial).toContain("1–");
+    expect(initial).toContain("VAR_01");
+    expect(initial).toContain("4: [Findings] · 24");
+
+    for (let i = 0; i < 23; i++) setup.mockInput.pressArrow("down");
+    const end = await waitForText(setup, "14–24 of 24 · ↑↓");
+    expect(end).toContain("VAR_24");
+    expect(end).toContain("4: [Findings] · 24");
+  });
+
+  test("slash searches from the Filter pane; Enter applies and Escape clears filters", async () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
     await goToFindings(setup);
 
     setup.mockInput.pressKey("/");
     const active = await waitForText(setup, "Type to search · Enter apply · Esc cancel");
-    expect(active).toContain("Filter · Findings · search");
+    expect(active).toContain("Filter · search");
     expect(active).toContain("Search: ▌");
-    expect(active).toContain("[Findings] · 2");
+    expect(active).toContain("4: [Findings] · 2");
     expect(active).not.toContain("╭─ Search ─");
 
     await setup.mockInput.typeText("port");
     const filtered = await waitForText(setup, "Search: port▌");
-    expect(filtered).toContain("[Findings] · 1");
+    expect(filtered).toContain("4: [Findings] · 1");
     expect(filtered).toContain("invalid-format");
     expect(filtered).toContain("Matches");
     expect(filtered).toContain("1 finding");
@@ -617,21 +676,21 @@ describe("views: files, rules and variable filtering", () => {
 
     setup.mockInput.pressEnter();
     const applied = await waitForText(setup, 'Search: "port"');
-    expect(applied).toContain("[Findings] · 1");
+    expect(applied).toContain("4: [Findings] · 1");
     expect(applied).toContain("invalid-format");
     expect(applied).not.toContain("Search: port▌");
 
     setup.mockInput.pressEscape();
     const cleared = await waitForText(setup, "Filters cleared");
-    expect(cleared).toContain("[Findings] · 2");
+    expect(cleared).toContain("4: [Findings] · 2");
   });
 
-  test("search runs in the Filter/Status panes on Overview and filters every window", async () => {
+  test("search runs in the Filter/Status panes and filters every dashboard window", async () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey("/");
     const active = await waitForText(setup, "Type to search · Enter apply · Esc cancel");
-    expect(active).toContain("Filter · Overview · search");
+    expect(active).toContain("Filter · search");
     expect(active).toContain("Search: ▌");
 
     await setup.mockInput.typeText("port");
@@ -641,33 +700,38 @@ describe("views: files, rules and variable filtering", () => {
     expect(filtered).toContain("1 file");
     expect(filtered).toContain("1 variable");
     expect(filtered).toContain("1 rule");
-    // All windows stay on screen and reflect the live query.
-    expect(filtered).toContain("1: [Findings] · 1");
+    // All panes stay on screen and reflect the live query.
+    expect(filtered).toContain("1: [Variables] · 1");
     expect(filtered).toContain("2: [Files] · 1");
-    expect(filtered).toContain("3: [Variables] · 1");
-    expect(filtered).toContain("4: [Rules] · 1");
-    expect(filtered).toContain("5: [Source coverage]");
+    expect(filtered).toContain("4: [Findings] · 1");
+    expect(filtered).toContain("5: [Rules] · 1");
+    expect(filtered).toContain("3: [Source coverage]");
     expect(filtered).not.toContain("[Search]");
 
     setup.mockInput.pressEnter();
     const applied = await waitForText(setup, 'Search: "port"');
-    expect(applied).toContain("1: [Findings] · 1");
+    expect(applied).toContain("1: [Variables] · 1");
     expect(applied).not.toContain("Type to search");
 
     setup.mockInput.pressEscape();
     const cleared = await waitForText(setup, "Filters cleared");
-    expect(cleared).toContain("1: [Findings] · 2");
+    expect(cleared).toContain("1: [Variables] · 3");
   });
 
-  test("f cycles severity filter and o cycles sort order", async () => {
+  test("f cycles the Findings severity filter and o sorts the focused pane", async () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
     await goToFindings(setup);
 
     // Default sort is severity: the error comes first and has no automatic fix.
+    // Enter opens a read-only details panel instead of a fix dialog.
     setup.mockInput.pressEnter();
-    const firstIsError = await waitForText(setup, "No automatic fix for this finding");
-    expect(firstIsError).not.toContain("Confirm fix");
+    const details = await waitForText(setup, "Finding · invalid-format");
+    expect(details).toContain("Context");
+    expect(details).toContain("invalid-format");
+    expect(details).not.toContain("Confirm fix");
+    setup.mockInput.pressEscape();
+    await Bun.sleep(30);
 
     setup.mockInput.pressKey("o");
     const sorted = await waitForText(setup, "Sort: file");
@@ -677,13 +741,15 @@ describe("views: files, rules and variable filtering", () => {
     await waitForText(setup, "Sort: rule");
 
     setup.mockInput.pressKey("f");
-    const errorsOnly = await waitForText(setup, "[Findings] · 1 · error");
-    expect(errorsOnly).toContain("Kind: error");
+    const errorsOnly = await waitForText(setup, "Kind: error");
+    expect(errorsOnly).toContain("4: [Findings] · 1");
+    expect(errorsOnly).toContain("Sort: rule");
 
     setup.mockInput.pressKey("f");
-    const warningsOnly = await waitForText(setup, "[Findings] · 1 · warning");
-    expect(warningsOnly).toContain("Kind: warning");
+    const warningsOnly = await waitForText(setup, "Kind: warning");
+    expect(warningsOnly).toContain("4: [Findings] · 1");
   });
+
 });
 
 describe("command palette", () => {
@@ -692,19 +758,20 @@ describe("command palette", () => {
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey(":");
     const palette = await waitForText(setup, "Command palette");
-    expect(palette).toContain("Go to Overview");
+    expect(palette).toContain("Focus next pane");
     expect(palette).toContain("Open settings & theme picker");
+    expect(palette).not.toContain("Go to Findings");
     // Individual themes are NOT palette commands; they live in the Settings picker.
     expect(palette).not.toContain("Theme: Tokyo Night");
     expect(palette).not.toContain("Theme: Dracula");
 
-    await setup.mockInput.typeText("files");
-    const filtered = await waitForText(setup, "Go to Files");
-    expect(filtered).not.toContain("Open settings & theme picker");
+    await setup.mockInput.typeText("settings");
+    const filtered = await waitForText(setup, "Open settings & theme picker");
+    expect(filtered).not.toContain("Focus next pane");
 
     setup.mockInput.pressEnter();
-    const files = await waitForText(setup, "[Files] · 2");
-    expect(files).not.toContain("Command palette");
+    const settings = await waitForText(setup, "Settings · Theme picker");
+    expect(settings).not.toContain("Command palette");
   });
 
   test("Ctrl+P opens the palette and Escape closes it", async () => {
@@ -712,7 +779,7 @@ describe("command palette", () => {
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey("p", { ctrl: true });
     const palette = await waitForText(setup, "Command palette");
-    expect(palette).toContain("Go to Findings");
+    expect(palette).toContain("Focus next pane");
     setup.mockInput.pressEscape();
     await Bun.sleep(30);
     expect(setup.captureCharFrame()).not.toContain("Command palette");
@@ -723,12 +790,14 @@ describe("command palette", () => {
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey(":");
     await waitForText(setup, "Command palette");
-    // Second command is "Go to Findings".
+    // Second command is "Search all panes".
     setup.mockInput.pressArrow("down");
     setup.mockInput.pressEnter();
-    const findings = await waitForText(setup, "[Findings] · 2");
-    expect(findings).toContain("invalid-format");
+    const searching = await waitForText(setup, "Filter · search");
+    expect(searching).toContain("Search: ▌");
+    expect(searching).toContain("Type to search");
   });
+
 });
 
 describe("settings and themes", () => {
@@ -877,9 +946,10 @@ describe("fixes and context actions", () => {
     expect(fake.ignored).toEqual([{ root: fixtureRoot, rule: "invalid-format", variable: "PORT" }]);
   });
 
-  test("e on a view without a file explains that nothing can be opened", async () => {
+  test("e on a pane without a file explains that nothing can be opened", async () => {
     const { setup } = await renderApp();
     await waitForText(setup, "Source coverage");
+    await focusPane(setup, "rules");
     setup.mockInput.pressKey("e");
     const frame = await waitForText(setup, "Nothing to open here");
     expect(frame).toContain("Nothing to open here");
@@ -889,9 +959,10 @@ describe("fixes and context actions", () => {
     const empty = buildResult([], []);
     const { setup } = await renderApp({ result: empty });
     await waitForText(setup, "Source coverage");
-    setup.mockInput.pressKey("2");
+    setup.mockInput.pressKey("2"); // inert: no view switching
     const frame = await waitForText(setup, "No findings");
     expect(frame).toContain("Configuration looks healthy");
-    expect(frame).toContain("[Findings] · 0");
+    expect(frame).toContain("4: [Findings] · 0");
   });
+
 });

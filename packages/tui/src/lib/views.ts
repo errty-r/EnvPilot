@@ -9,15 +9,10 @@ import {
 } from "@envpilot/engine";
 
 export type View = "overview" | "findings" | "files" | "variables" | "rules";
-export const VIEWS: View[] = ["overview", "findings", "files", "variables", "rules"];
 
-export const VIEW_LABELS: Record<View, string> = {
-  overview: "Overview",
-  findings: "Findings",
-  files: "Files",
-  variables: "Variables",
-  rules: "Rules",
-};
+export type Pane = Exclude<View, "overview">;
+/** Focus order for the single-screen dashboard (reading order). */
+export const PANES: Pane[] = ["variables", "files", "findings", "rules"];
 
 export const SORT_MODES: Record<Exclude<View, "overview">, readonly string[]> = {
   findings: ["severity", "file", "rule", "variable"],
@@ -316,12 +311,34 @@ export interface OverviewModel {
   };
 }
 
+export interface OverviewOptions {
+  severity?: "all" | Severity;
+  file?: string | null;
+  rule?: string | null;
+  sorts?: {
+    findings: string;
+    variables: string;
+    files: string;
+    rules: string;
+  };
+}
+
 export function buildOverview(
   result: AnalysisResult,
   catalog: RuleInfo[],
   query = "",
+  options: OverviewOptions = {},
 ): OverviewModel {
   const trimmed = query.trim();
+  const severity = options.severity ?? "all";
+  const file = options.file ?? null;
+  const rule = options.rule ?? null;
+  const sorts = options.sorts ?? {
+    findings: "severity",
+    variables: "severity",
+    files: "severity",
+    rules: "count",
+  };
   const searchFindings = trimmed
     ? filterFindings(result.findings, {
         severity: "all",
@@ -333,7 +350,15 @@ export function buildOverview(
   const filteredResult: AnalysisResult =
     trimmed.length > 0 ? { ...result, findings: searchFindings } : result;
 
-  const findings: OverviewFinding[] = sortFindings(searchFindings, "severity").map((finding) => ({
+  const findings: OverviewFinding[] = sortFindings(
+    filterFindings(result.findings, {
+      severity,
+      search: trimmed,
+      file,
+      rule,
+    }),
+    sorts.findings,
+  ).map((finding) => ({
     severity: finding.severity,
     rule: finding.rule,
     ...(finding.variable ? { variable: finding.variable } : {}),
@@ -341,34 +366,26 @@ export function buildOverview(
       ? `${finding.file}${finding.line !== undefined ? `:${finding.line}` : ""}`
       : "project",
   }));
-  const rules: BarItem[] = buildRuleItems(filteredResult, catalog)
-    .filter(
-      (rule) =>
+  const rules: BarItem[] = sortRuleItems(
+    buildRuleItems(filteredResult, catalog).filter(
+      (item) =>
         !trimmed ||
-        rule.count > 0 ||
-        matchesQuery([rule.id, rule.title, rule.category], trimmed),
-    )
-    .sort(
-      (a, b) =>
-        b.count - a.count ||
-        severityRank(a.severity) - severityRank(b.severity) ||
-        compareText(a.id, b.id),
-    )
-    .map((rule) => ({ label: rule.id, count: rule.count, severity: rule.severity }));
-  const files: BarItem[] = buildFileItems(filteredResult)
-    .filter((file) => !trimmed || file.total > 0 || matchesQuery([file.path, file.kind], trimmed))
-    .sort((a, b) => b.total - a.total || compareText(a.path, b.path))
-    .map((file) => ({ label: file.path, count: file.total }));
-  const sourceVariables = trimmed
-    ? result.variables.filter((variable) =>
-        matchesQuery([variable.name, formatValueType(variable.valueType), variable.typeSource], trimmed),
-      )
-    : result.variables;
+        item.count > 0 ||
+        matchesQuery([item.id, item.title, item.category], trimmed),
+    ),
+    sorts.rules,
+  ).map((item) => ({ label: item.id, count: item.count, severity: item.severity }));
+  const files: BarItem[] = sortFileItems(
+    buildFileItems(filteredResult).filter(
+      (item) => !trimmed || item.total > 0 || matchesQuery([item.path, item.kind], trimmed),
+    ),
+    sorts.files,
+  ).map((item) => ({ label: item.path, count: item.total }));
   const variables: OverviewVariable[] = sortVariables(
-    sourceVariables,
-    searchFindings,
-    "",
-    "severity",
+    result.variables,
+    result.findings,
+    trimmed,
+    sorts.variables,
   ).map((variable) => ({
     name: variable.name,
     presence: variable.presence,

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { resolve as resolvePath } from "node:path";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CliRenderEvents } from "@opentui/core";
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
 import {
@@ -28,6 +28,7 @@ import {
 } from "@envpilot/engine";
 import {
   BulkFixPanel,
+  DetailsPanel,
   FooterBar,
   HelpPanel,
   OverviewPanel,
@@ -35,24 +36,15 @@ import {
   RuleHelpPanel,
   SettingsPanel,
   borderStyleFor,
-  listColumnHeader,
   type KeyHint,
   type Notice,
   type PaletteItem,
 } from "./components";
-import {
-  buildFileDetail,
-  buildFindingDetail,
-  buildRuleDetail,
-  buildVariableDetail,
-  severityColor,
-  severityIcon,
-} from "./lib/detail";
+import { buildFindingDetail, buildVariableDetail, type Seg } from "./lib/detail";
 import { buildEditorCommand } from "./lib/editor";
-import { displayWidth, padEnd, pluralize, truncate, wrapText } from "./lib/text";
+import { displayWidth, pluralize, truncate, wrapText } from "./lib/text";
 import {
-  VIEWS,
-  VIEW_LABELS,
+  PANES,
   buildFileItems,
   buildOverview,
   buildRuleItems,
@@ -66,9 +58,7 @@ import {
   sortRuleItems,
   sortVariables,
   titleFromId,
-  type FileItem,
-  type RuleItem,
-  type View,
+  type Pane,
 } from "./lib/views";
 
 type Filter = "all" | Severity;
@@ -79,6 +69,7 @@ const MIN_HEIGHT = 24;
 type Overlay =
   | { kind: "fix"; fixId: string; busy: boolean; error?: string }
   | { kind: "bulk"; ids: string[]; titles: string[]; busy: boolean; error?: string }
+  | { kind: "details"; title: string; lines: Seg[][] }
   | { kind: "help" }
   | { kind: "ruleHelp"; ruleId: string }
   | { kind: "palette"; query: string; index: number }
@@ -89,18 +80,13 @@ interface AppCommand extends PaletteItem {
   run: () => void;
 }
 
-interface SortState {
-  findings: string;
-  variables: string;
-  files: string;
-  rules: string;
-}
+type SortState = Record<Pane, string>;
 
 const INITIAL_SORTS: SortState = {
   findings: defaultSortMode("findings"),
   variables: defaultSortMode("variables"),
   files: defaultSortMode("files"),
-  rules: defaultSortMode("rules"),
+  rules: "count",
 };
 
 function shortLocation(finding: Finding): string {
@@ -129,8 +115,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   const [retry, setRetry] = useState(0);
   const [catalog, setCatalog] = useState<RuleInfo[]>([]);
 
-  // Navigation state.
-  const [view, setView] = useState<View>("overview");
+  // Single-screen dashboard state: one focused pane with a selected row.
+  const [activePane, setActivePane] = useState<Pane>("variables");
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [searchDraft, setSearchDraft] = useState("");
@@ -262,29 +248,37 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   const variablesAll = result?.variables ?? [];
   const effectiveSearch = searchOpen ? searchDraft : search;
 
+  const searchMatchedFindings = useMemo(
+    () =>
+      filterFindings(findings, {
+        severity: "all",
+        search: effectiveSearch,
+        file: null,
+        rule: null,
+      }),
+    [findings, effectiveSearch],
+  );
+  const searchResult = useMemo(
+    () => (result ? { ...result, findings: searchMatchedFindings } : null),
+    [result, searchMatchedFindings],
+  );
+
   const searchCounts = useMemo(() => {
-    if (!result) return { findings: 0, files: 0, variables: 0, rules: 0 };
-    const matchedFindings = filterFindings(findings, {
-      severity: "all",
-      search: effectiveSearch,
-      file: null,
-      rule: null,
-    });
-    const filteredResult = { ...result, findings: matchedFindings };
+    if (!searchResult) return { findings: 0, files: 0, variables: 0, rules: 0 };
     const query = effectiveSearch.trim();
     return {
-      findings: matchedFindings.length,
-      files: buildFileItems(filteredResult).filter(
+      findings: searchMatchedFindings.length,
+      files: buildFileItems(searchResult).filter(
         (item) => !query || item.total > 0 || matchesQuery([item.path, item.kind], query),
       ).length,
       variables: variablesAll.filter((v) =>
         matchesQuery([v.name, formatValueType(v.valueType), v.typeSource], effectiveSearch),
       ).length,
-      rules: buildRuleItems(filteredResult, catalog).filter(
+      rules: buildRuleItems(searchResult, catalog).filter(
         (item) => !query || item.count > 0 || matchesQuery([item.id, item.title, item.category], query),
       ).length,
     };
-  }, [result, findings, variablesAll, catalog, effectiveSearch]);
+  }, [searchResult, searchMatchedFindings, variablesAll, catalog, effectiveSearch]);
 
   const shownFindings = useMemo(
     () =>
@@ -304,43 +298,52 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     [variablesAll, findings, effectiveSearch, sorts.variables],
   );
   const fileItems = useMemo(() => {
-    if (!result) return [];
-    const all = buildFileItems(result).filter((item) =>
-      matchesQuery([item.path, item.kind], effectiveSearch),
+    if (!searchResult) return [];
+    const query = effectiveSearch.trim();
+    const all = buildFileItems(searchResult).filter(
+      (item) => !query || item.total > 0 || matchesQuery([item.path, item.kind], query),
     );
     return sortFileItems(all, sorts.files);
-  }, [result, effectiveSearch, sorts.files]);
+  }, [searchResult, effectiveSearch, sorts.files]);
   const ruleItems = useMemo(() => {
-    if (!result) return [];
-    const all = buildRuleItems(result, catalog).filter((item) =>
-      matchesQuery([item.id, item.title, item.category], effectiveSearch),
+    if (!searchResult) return [];
+    const query = effectiveSearch.trim();
+    const all = buildRuleItems(searchResult, catalog).filter(
+      (item) =>
+        !query || item.count > 0 || matchesQuery([item.id, item.title, item.category], query),
     );
     return sortRuleItems(all, sorts.rules);
-  }, [result, catalog, effectiveSearch, sorts.rules]);
+  }, [searchResult, catalog, effectiveSearch, sorts.rules]);
   const overview = useMemo(
-    () => (result ? buildOverview(result, catalog, effectiveSearch) : null),
-    [result, catalog, effectiveSearch],
+    () =>
+      result
+        ? buildOverview(result, catalog, effectiveSearch, {
+            severity: filter,
+            file: fileFilter,
+            rule: ruleFilter,
+            sorts,
+          })
+        : null,
+    [result, catalog, effectiveSearch, filter, fileFilter, ruleFilter, sorts],
   );
 
-  const listLength =
-    view === "overview"
-      ? 0
-      : view === "findings"
-        ? shownFindings.length
-        : view === "files"
+  const paneLength =
+    activePane === "findings"
+      ? shownFindings.length
+      : activePane === "variables"
+        ? shownVariables.length
+        : activePane === "files"
           ? fileItems.length
-          : view === "variables"
-            ? shownVariables.length
-            : ruleItems.length;
+          : ruleItems.length;
 
   useEffect(() => {
-    setSelected((s) => Math.min(s, Math.max(0, listLength - 1)));
-  }, [listLength, view]);
+    setSelected((s) => Math.min(s, Math.max(0, paneLength - 1)));
+  }, [paneLength, activePane]);
 
-  const currentFinding = view === "findings" ? shownFindings[selected] : undefined;
-  const currentVariable = view === "variables" ? shownVariables[selected] : undefined;
-  const currentFile = view === "files" ? fileItems[selected] : undefined;
-  const currentRule = view === "rules" ? ruleItems[selected] : undefined;
+  const currentFinding = activePane === "findings" ? shownFindings[selected] : undefined;
+  const currentVariable = activePane === "variables" ? shownVariables[selected] : undefined;
+  const currentFile = activePane === "files" ? fileItems[selected] : undefined;
+  const currentRule = activePane === "rules" ? ruleItems[selected] : undefined;
   const dialogOverlay = overlay?.kind === "fix" ? overlay : null;
   const dialogFix: Fix | undefined =
     dialogOverlay && result
@@ -366,20 +369,19 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
       hint: "Update envpilot-engine to get rule documentation.",
     };
 
-  const switchView = (next: View) => {
-    setView(next);
+  const switchPane = (next: Pane) => {
+    setActivePane(next);
     setSelected(0);
     setNotice(null);
   };
 
-  const cycleView = (delta: number) => {
-    const index = VIEWS.indexOf(view);
-    const next = VIEWS[(index + delta + VIEWS.length) % VIEWS.length] ?? "overview";
-    switchView(next);
+  const cyclePane = (delta: number) => {
+    const index = PANES.indexOf(activePane);
+    const next = PANES[(index + delta + PANES.length) % PANES.length] ?? "findings";
+    switchPane(next);
   };
 
   const cycleFilters = () => {
-    if (view !== "findings") return;
     const next = FILTERS[(FILTERS.indexOf(filter) + 1) % FILTERS.length] ?? "all";
     setFilter(next);
     setSelected(0);
@@ -398,9 +400,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   };
 
   const cycleSort = () => {
-    if (view === "overview") return;
-    const next = nextSortMode(view, sorts[view]);
-    setSorts((prev) => ({ ...prev, [view]: next }));
+    const next = nextSortMode(activePane, sorts[activePane]);
+    setSorts((prev) => ({ ...prev, [activePane]: next }));
     setSelected(0);
     setInfo(`Sort: ${next}`);
   };
@@ -440,15 +441,53 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     }
   }, [client, root]);
 
-  const openFix = () => {
-    if (view !== "findings" || !currentFinding || !resultRef.current) return;
-    setNotice(null);
-    const fix = resultRef.current.fixes.find((f) => f.id === currentFinding.fixId);
-    if (!fix) {
-      setWarn("No automatic fix for this finding");
+  const openPrimaryAction = () => {
+    if (!resultRef.current) return;
+    if (activePane === "findings" && currentFinding) {
+      const fix = resultRef.current.fixes.find((f) => f.id === currentFinding.fixId);
+      setNotice(null);
+      if (fix) {
+        setOverlay({ kind: "fix", fixId: fix.id, busy: false });
+      } else {
+        setOverlay({
+          kind: "details",
+          title: `Finding · ${currentFinding.rule}`,
+          lines: buildFindingDetail(
+            currentFinding,
+            undefined,
+            root,
+            Math.max(24, width - 4),
+            false,
+            C,
+          ),
+        });
+      }
       return;
     }
-    setOverlay({ kind: "fix", fixId: fix.id, busy: false });
+    if (activePane === "variables" && currentVariable) {
+      setNotice(null);
+      setOverlay({
+        kind: "details",
+        title: `Variable · ${currentVariable.name}`,
+        lines: buildVariableDetail(currentVariable, findings, Math.max(24, width - 4), C),
+      });
+      return;
+    }
+    if (activePane === "files" && currentFile) {
+      setFileFilter(currentFile.path);
+      setRuleFilter(null);
+      setActivePane("findings");
+      setSelected(0);
+      setNotice(null);
+      return;
+    }
+    if (activePane === "rules" && currentRule) {
+      setRuleFilter(currentRule.id);
+      setFileFilter(null);
+      setActivePane("findings");
+      setSelected(0);
+      setNotice(null);
+    }
   };
 
   const applyFixDialog = async () => {
@@ -529,10 +568,10 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   const ignoreSelected = async () => {
     let rule: string | undefined;
     let variable: string | undefined;
-    if (view === "findings" && currentFinding) {
+    if (activePane === "findings" && currentFinding) {
       rule = currentFinding.rule;
       variable = currentFinding.variable;
-    } else if (view === "rules" && currentRule) {
+    } else if (activePane === "rules" && currentRule) {
       rule = currentRule.id;
     }
     if (!rule) {
@@ -556,12 +595,12 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   const openInEditor = async () => {
     let file: string | undefined;
     let line: number | undefined;
-    if (view === "findings" && currentFinding) {
+    if (activePane === "findings" && currentFinding) {
       file = currentFinding.file;
       line = currentFinding.line;
-    } else if (view === "files" && currentFile) {
+    } else if (activePane === "files" && currentFile) {
       file = currentFile.path;
-    } else if (view === "variables" && currentVariable) {
+    } else if (activePane === "variables" && currentVariable) {
       const location = currentVariable.occurrences[0] ?? currentVariable.reads[0];
       if (location) {
         file = location.file;
@@ -620,9 +659,9 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
 
   const openRuleHelp = (ruleId?: string) => {
     let target = ruleId;
-    if (!target && view === "findings" && currentFinding) target = currentFinding.rule;
-    if (!target && view === "rules" && currentRule) target = currentRule.id;
-    if (!target && view === "variables" && currentVariable) {
+    if (!target && activePane === "findings" && currentFinding) target = currentFinding.rule;
+    if (!target && activePane === "rules" && currentRule) target = currentRule.id;
+    if (!target && activePane === "variables" && currentVariable) {
       target = findings.find((f) => f.variable === currentVariable.name)?.rule;
     }
     setNotice(null);
@@ -633,14 +672,10 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   // ---- command palette ------------------------------------------------------
   const commands: AppCommand[] = result
     ? [
-        { id: "go-overview", label: "Go to Overview", keys: "1", keywords: "view dashboard home", run: () => switchView("overview") },
-        { id: "go-findings", label: "Go to Findings", keys: "2", keywords: "view problems errors warnings", run: () => switchView("findings") },
-        { id: "go-files", label: "Go to Files", keys: "3", keywords: "view files", run: () => switchView("files") },
-        { id: "go-variables", label: "Go to Variables", keys: "4", keywords: "view env matrix", run: () => switchView("variables") },
-        { id: "go-rules", label: "Go to Rules", keys: "5", keywords: "view rules catalog", run: () => switchView("rules") },
-        { id: "search", label: "Search current view", keys: "/", keywords: "find filter query", run: () => { setSearchDraft(search); setSearchOpen(true); } },
-        { id: "filter", label: "Cycle severity filter", keys: "f", keywords: "errors warnings infos filter", run: () => switchView("findings") },
-        { id: "sort", label: "Cycle sort order", keys: "o", keywords: "order sort", run: () => cycleSort() },
+        { id: "focus-pane", label: "Focus next pane", keys: "Tab", keywords: "pane focus variables findings files rules", run: () => cyclePane(1) },
+        { id: "search", label: "Search all panes", keys: "/", keywords: "find filter query", run: () => { setSearchDraft(search); setSearchOpen(true); } },
+        { id: "filter", label: "Cycle Findings severity filter", keys: "f", keywords: "errors warnings infos filter", run: () => cycleFilters() },
+        { id: "sort", label: "Cycle sort order (focused pane)", keys: "o", keywords: "order sort", run: () => cycleSort() },
         { id: "clear", label: "Clear filters", keys: "Esc", keywords: "reset filters search", run: () => clearFilters() },
         { id: "settings", label: "Open settings & theme picker", keys: "", keywords: "theme appearance palette border background preferences", run: () => openSettings() },
         { id: "toggle-bg", label: "Toggle background", keys: "b", keywords: "transparent transparency", run: () => toggleBackground() },
@@ -691,7 +726,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
         else if (name === "q" || (ctrl && name === "c")) onQuit();
         return;
       }
-      if (overlay.kind === "ruleHelp") {
+      if (overlay.kind === "ruleHelp" || overlay.kind === "details") {
         if (name === "escape" || helpKey || name === "return" || name === "enter") setOverlay(null);
         else if (name === "q" || (ctrl && name === "c")) onQuit();
         return;
@@ -809,13 +844,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
       setNotice(null);
       return;
     }
-    if (printable && name >= "1" && name <= "5") {
-      const next = VIEWS[Number(name) - 1];
-      if (next) switchView(next);
-      return;
-    }
     if (name === "tab") {
-      cycleView(shifted ? -1 : 1);
+      cyclePane(shifted ? -1 : 1);
       return;
     }
     if (name === "escape") {
@@ -826,13 +856,13 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
       setSelected((s) => Math.max(0, s - 1));
       setNotice(null);
     } else if (name === "down" || name === "j") {
-      setSelected((s) => Math.min(Math.max(0, listLength - 1), s + 1));
+      setSelected((s) => Math.min(Math.max(0, paneLength - 1), s + 1));
       setNotice(null);
     } else if (name === "home") {
       setSelected(0);
       setNotice(null);
     } else if (name === "end") {
-      setSelected(Math.max(0, listLength - 1));
+      setSelected(Math.max(0, paneLength - 1));
       setNotice(null);
     } else if (name === "f") {
       cycleFilters();
@@ -853,25 +883,9 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     } else if (name === "e") {
       void openInEditor();
     } else if (name === "space") {
-      if (view === "findings") toggleSelectFix();
+      if (activePane === "findings") toggleSelectFix();
     } else if (name === "return" || name === "enter") {
-      if (view === "findings") {
-        openFix();
-      } else if (view === "files" && currentFile) {
-        setFileFilter(currentFile.path);
-        setRuleFilter(null);
-        setView("findings");
-        setSelected(0);
-        setNotice(null);
-      } else if (view === "rules" && currentRule) {
-        setRuleFilter(currentRule.id);
-        setFileFilter(null);
-        setView("findings");
-        setSelected(0);
-        setNotice(null);
-      } else if (view === "overview") {
-        switchView("findings");
-      }
+      openPrimaryAction();
     }
   });
 
@@ -958,27 +972,12 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   }
 
   // ---- layout numbers -------------------------------------------------------
-  const mainHeight = Math.max(1, height - 5);
-  const listAreaHeight = mainHeight;
-  const panelContentHeight = Math.max(1, listAreaHeight - 2);
-  const visibleRows = Math.max(1, panelContentHeight - 2);
-  const detailRows = panelContentHeight;
-  const gap = 1;
-  const availableWidth = Math.max(1, width - gap);
-  const leftWidth = Math.max(30, Math.min(Math.floor(availableWidth * 0.58), availableWidth - 24));
-  const rightWidth = Math.max(22, availableWidth - leftWidth);
-  const leftInner = Math.max(8, leftWidth - 4);
-  const rightInner = Math.max(8, rightWidth - 4);
-  const start = Math.max(
-    0,
-    Math.min(selected - Math.floor(visibleRows / 2), Math.max(0, listLength - visibleRows)),
-  );
-  const nameWidth = Math.max(10, Math.min(20, leftInner - 2 - 1 - 18 - 1 - 10));
-  const filePathWidth = Math.max(10, leftInner - 10);
-  const ruleIdWidth = Math.max(12, leftInner - 11);
+  // Top row (3 lines) + dashboard grid + footer (1 line); no blank gaps between
+  // panes so the single-screen dashboard stays dense.
+  const mainHeight = Math.max(1, height - 4);
 
   // ---- top chrome data: Filter + Status panes -----------------------------
-  const topAvail = Math.max(1, width - 1);
+  const topAvail = Math.max(1, width);
   const activeFilterSegs: Array<{ label: string; value: string; color: string }> = [];
   if (effectiveSearch) activeFilterSegs.push({ label: "Search: ", value: `"${effectiveSearch}"`, color: C.cyan });
   if (filter !== "all") activeFilterSegs.push({ label: "Kind: ", value: filter, color: C.yellow });
@@ -986,17 +985,15 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   if (ruleFilter) activeFilterSegs.push({ label: "Rule: ", value: ruleFilter, color: C.blue });
   const sortSeg = {
     label: "Sort: ",
-    value: view === "overview" ? "—" : sorts[view] ?? "severity",
-    color: view === "overview" ? C.faint : C.text,
+    value: sorts[activePane] ?? "severity",
+    color: C.text,
   };
   const visibleSeg = {
     label: "Visible: ",
-    value: view === "overview" ? "all" : String(listLength),
+    value: String(paneLength),
     color: C.text,
   };
   const filterSegs = [...activeFilterSegs, sortSeg, visibleSeg];
-  // Let the Filter pane grow with its content between 44% and 56% so active
-  // filters and sort stay readable; the rest goes to the Status pane.
   const filterText = searchOpen
     ? `Search: ${searchDraft}▌`
     : filterSegs.map((segment) => `${segment.label}${segment.value}`).join("  ");
@@ -1008,195 +1005,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     ),
   );
   const statusPaneWidth = Math.max(24, topAvail - filterPaneWidth);
-
-
-  // ---- list rows ------------------------------------------------------------
-  const listRows: ReactNode[] = [];
-  if (view === "findings") {
-    const varWidth = 15;
-    const ruleWidth = 15;
-    shownFindings.slice(start, start + visibleRows).forEach((f, i) => {
-      const index = start + i;
-      const isSel = index === selected;
-      const checked = f.fixId !== undefined && selectedFixes.has(f.fixId);
-      const prefix = isSel ? (checked ? "▸✓" : "▸ ") : checked ? "✓ " : "  ";
-      listRows.push(
-        <box
-          key={`${f.rule}:${f.variable ?? ""}:${f.file ?? ""}:${f.line ?? 0}:${index}`}
-          height={1}
-          width="100%"
-          paddingLeft={1}
-          paddingRight={1}
-          backgroundColor={isSel ? fill(C.selected) : undefined}
-        >
-          <text wrapMode="none" truncate fg={C.text}>
-            <span fg={isSel ? C.cyan : checked ? C.green : undefined}>{prefix}</span>
-            <span fg={severityColor(C, f.severity)}>{severityIcon(f.severity)} </span>
-            <span fg={C.text}>{padEnd(truncate(f.variable ?? "—", varWidth - 1), varWidth)} </span>
-            <span fg={C.blue}>{padEnd(truncate(f.rule, ruleWidth - 1), ruleWidth)} </span>
-            <span fg={C.dim}>{shortLocation(f)}</span>
-          </text>
-        </box>,
-      );
-    });
-  } else if (view === "files") {
-    fileItems.slice(start, start + visibleRows).forEach((file, i) => {
-      const index = start + i;
-      const isSel = index === selected;
-      listRows.push(
-        <box
-          key={`${file.path}:${index}`}
-          height={1}
-          width="100%"
-          paddingLeft={1}
-          paddingRight={1}
-          backgroundColor={isSel ? fill(C.selected) : undefined}
-        >
-          <text wrapMode="none" truncate fg={C.text}>
-            <span fg={isSel ? C.cyan : undefined}>{isSel ? "▸ " : "  "}</span>
-            <span fg={C.text}>{padEnd(truncate(file.path, filePathWidth - 1), filePathWidth)} </span>
-            {file.errors > 0 ? <span fg={C.red}>✖{file.errors} </span> : null}
-            {file.warnings > 0 ? <span fg={C.yellow}>▲{file.warnings} </span> : null}
-            {file.infos > 0 ? <span fg={C.cyan}>●{file.infos}</span> : null}
-            {file.total === 0 ? <span fg={C.faint}>—</span> : null}
-          </text>
-        </box>,
-      );
-    });
-  } else if (view === "variables") {
-    shownVariables.slice(start, start + visibleRows).forEach((v, i) => {
-      const index = start + i;
-      const isSel = index === selected;
-      const dots = [
-        v.presence.example,
-        v.presence.local,
-        v.presence.ci,
-        v.presence.compose,
-        v.presence.code,
-        Boolean(v.presence.dockerfile),
-      ];
-      listRows.push(
-        <box
-          key={`${v.name}:${index}`}
-          height={1}
-          width="100%"
-          paddingLeft={1}
-          paddingRight={1}
-          backgroundColor={isSel ? fill(C.selected) : undefined}
-        >
-          <text wrapMode="none" truncate fg={C.text}>
-            <span fg={isSel ? C.cyan : undefined}>{isSel ? "▸ " : "  "}</span>
-            <span fg={C.text}>{padEnd(truncate(v.name, nameWidth - 1), nameWidth)} </span>
-            {dots.map((present, di) => (
-              <span key={di} fg={present ? C.green : C.faint}>
-                {present ? "●" : "·"}
-                {"  "}
-              </span>
-            ))}
-            <span fg={C.dim}> </span>
-            <span fg={C.cyan}>{formatValueType(v.valueType)}</span>
-          </text>
-        </box>,
-      );
-    });
-  } else if (view === "rules") {
-    ruleItems.slice(start, start + visibleRows).forEach((rule, i) => {
-      const index = start + i;
-      const isSel = index === selected;
-      listRows.push(
-        <box
-          key={`${rule.id}:${index}`}
-          height={1}
-          width="100%"
-          paddingLeft={1}
-          paddingRight={1}
-          backgroundColor={isSel ? fill(C.selected) : undefined}
-        >
-          <text wrapMode="none" truncate fg={C.text}>
-            <span fg={isSel ? C.cyan : undefined}>{isSel ? "▸ " : "  "}</span>
-            <span fg={severityColor(C, rule.severity)}>{severityIcon(rule.severity)} </span>
-            <span fg={C.text}>{padEnd(truncate(rule.id, ruleIdWidth - 1), ruleIdWidth)} </span>
-            <span fg={rule.count > 0 ? C.yellow : C.faint}>{String(rule.count).padStart(3)}</span>
-          </text>
-        </box>,
-      );
-    });
-  }
-
-  let headerText: string;
-  if (view === "findings") headerText = listColumnHeader("findings", nameWidth);
-  else if (view === "variables") headerText = listColumnHeader("variables", nameWidth);
-  else if (view === "files") headerText = `  ${" ".repeat(2)}${padEnd("FILE", filePathWidth)} FINDINGS`;
-  else headerText = `  ${" ".repeat(2)}${padEnd("RULE", ruleIdWidth)} COUNT`;
-
-  // ---- detail lines ---------------------------------------------------------
-  let detailLines: ReturnType<typeof buildFindingDetail> = [];
-  if (dialogOverlay && dialogFix) {
-    detailLines = buildFindingDetail(
-      dialogFinding ?? {
-        rule: dialogFix.rule,
-        severity: "warning",
-        message: dialogFix.title,
-        file: dialogFix.file,
-        line: dialogFix.line,
-        fixId: dialogFix.id,
-      },
-      dialogFix,
-      root,
-      rightInner,
-      true,
-      C,
-    );
-  } else if (view === "findings" && currentFinding) {
-    detailLines = buildFindingDetail(currentFinding, dialogFix, root, rightInner, false, C);
-  } else if (view === "variables" && currentVariable) {
-    detailLines = buildVariableDetail(currentVariable, findings, rightInner, C);
-  } else if (view === "files" && currentFile) {
-    detailLines = buildFileDetail(currentFile, findings, rightInner, C);
-  } else if (view === "rules" && currentRule) {
-    detailLines = buildRuleDetail(currentRule, catalog.find((r) => r.id === currentRule.id), rightInner, C);
-  }
-
-  const dialogOpen = dialogOverlay !== null;
-  const detailCapacity = Math.max(1, detailRows - (dialogOpen ? 1 : 0));
-  const detailOverflow = detailLines.length > detailCapacity;
-  const visibleDetail = detailOverflow
-    ? detailLines.slice(0, Math.max(0, detailCapacity - 1))
-    : detailLines;
-  const overflowCount = detailOverflow ? detailLines.length - Math.max(0, detailCapacity - 1) : 0;
-
-  // ---- empty states ---------------------------------------------------------
-  const emptyTitle =
-    view === "findings"
-      ? filter === "all" && !fileFilter && !ruleFilter && !effectiveSearch
-        ? "No findings"
-        : `No ${filter === "all" ? "matching" : filter} findings`
-      : view === "files"
-        ? "No files found"
-        : view === "variables"
-          ? "No variables found"
-          : "No rules found";
-  const emptySubtitle =
-    view === "findings"
-      ? filter === "all" && !fileFilter && !ruleFilter && !effectiveSearch
-        ? "Configuration looks healthy."
-        : "Press Esc to clear filters."
-      : view === "files"
-        ? "No source or config files matched the search."
-        : view === "variables"
-          ? "Add .env.example or env reads to get started."
-          : "Nothing matched the current search.";
-
-  // ---- titles, notices, footer ---------------------------------------------
-  const leftTitle =
-    view === "findings"
-      ? ` 1: [Findings] · ${shownFindings.length}${filter !== "all" ? ` · ${filter}` : ""} `
-      : view === "files"
-        ? ` 1: [Files] · ${fileItems.length} `
-        : view === "variables"
-          ? ` 1: [Variables] · ${shownVariables.length} `
-          : ` 1: [Rules] · ${ruleItems.length} `;
-  const rightTitle = dialogOpen ? " 2: [Details] · Confirm fix " : " 2: [Details] ";
+  const statusPaneTitle = ` Status · ${truncate(root, Math.max(6, statusPaneWidth - 18))} `;
 
   let hints: KeyHint[];
   let status = `${resolvedTheme.name} · ${border} · bg ${background ? "on" : "off"}`;
@@ -1213,7 +1022,10 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     ];
     status = "";
   } else if (overlay?.kind === "ruleHelp") {
-    hints = [{ key: "? / Esc", label: "close rule help" }];
+    hints = [{ key: "Esc", label: "close rule help" }];
+    status = "";
+  } else if (overlay?.kind === "details") {
+    hints = [{ key: "Esc", label: "close" }];
     status = "";
   } else if (overlay?.kind === "palette") {
     hints = [
@@ -1239,7 +1051,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   } else {
     hints = [
       { key: "↑↓", label: "move" },
-      { key: "Tab", label: "view" },
+      { key: "Tab", label: "pane" },
       { key: ":", label: "commands" },
       { key: "?", label: "help" },
       { key: "q", label: "quit" },
@@ -1255,127 +1067,40 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   }
   const toneFg = (tone: Notice["tone"]) =>
     tone === "success" ? C.green : tone === "warning" ? C.yellow : tone === "error" ? C.red : C.cyan;
-  const statusPaneTitle = ` Status · ${truncate(root, Math.max(6, statusPaneWidth - 18))} `;
 
-  const fullOverlay =
-    overlay && overlay.kind !== "fix" && overlay.kind !== "bulk" ? overlay : null;
-  // Shared list + details layout for the Findings/Files/Variables/Rules views.
-  const splitRow = (
-    <box flexDirection="row" height={listAreaHeight} backgroundColor={fill(C.bg)}>
-      <box
-        width={leftWidth}
-        height={listAreaHeight}
-        flexDirection="column"
-        border
-        borderStyle={borderMode}
-        borderColor={dialogOpen ? C.border : C.borderFocus}
-        title={leftTitle}
-        titleColor={C.dim}
-        backgroundColor={fill(C.panel)}
-      >
-        <box height={1} paddingLeft={1} paddingRight={1} backgroundColor={fill(C.panel)}>
-          <text wrapMode="none" truncate fg={C.faint}>
-            {headerText}
-          </text>
-        </box>
-        <box height={1} paddingLeft={1} paddingRight={1} backgroundColor={fill(C.panel)}>
-          <text wrapMode="none" fg={C.border}>
-            {"─".repeat(Math.max(1, leftInner))}
-          </text>
-        </box>
-        {listLength === 0 ? (
-          <box
-            flexGrow={1}
-            flexDirection="column"
-            alignItems="center"
-            justifyContent="center"
-            paddingLeft={1}
-            paddingRight={1}
-          >
-            <text fg={C.text}>{emptyTitle}</text>
-            <text fg={C.dim}>{emptySubtitle}</text>
-          </box>
-        ) : (
-          listRows
-        )}
-      </box>
-
-      <box width={gap} height={listAreaHeight} backgroundColor={fill(C.bg)} />
-
-      <box
-        width={rightWidth}
-        height={listAreaHeight}
-        flexDirection="column"
-        border
-        borderStyle={borderMode}
-        borderColor={C.border}
-        title={rightTitle}
-        titleColor={C.dim}
-        backgroundColor={fill(C.panel)}
-      >
-        {visibleDetail.length === 0 ? (
-          <box
-            flexGrow={1}
-            flexDirection="column"
-            alignItems="center"
-            justifyContent="center"
-            paddingLeft={1}
-            paddingRight={1}
-          >
-            <text fg={C.text}>
-              {view === "findings"
-                ? "Select a finding"
-                : view === "files"
-                  ? "Select a file"
-                  : view === "variables"
-                    ? "Select a variable"
-                    : "Select a rule"}
-            </text>
-            <text fg={C.dim}>Use ↑↓ or j k to move.</text>
-          </box>
-        ) : (
-          visibleDetail.map((segments, index) => (
-            <box key={index} height={1} paddingLeft={1} paddingRight={1}>
-              <text wrapMode="none" truncate fg={C.text}>
-                {segments.length === 0
-                  ? " "
-                  : segments.map((segment, si) => (
-                      <span key={si} fg={segment.color ?? C.text}>
-                        {segment.text}
-                      </span>
-                    ))}
-              </text>
-            </box>
-          ))
-        )}
-        {detailOverflow ? (
-          <box height={1} paddingLeft={1} paddingRight={1}>
-            <text fg={C.faint}>… {overflowCount} more lines</text>
-          </box>
-        ) : null}
-        {dialogOpen ? (
-          <box height={1} justifyContent="flex-end" paddingLeft={1} paddingRight={1}>
-            <text wrapMode="none" truncate>
-              {dialogOverlay?.busy ? (
-                <span fg={C.yellow}>Applying…</span>
-              ) : (
-                <>
-                  <span fg={C.green}>[y]</span>
-                  <span fg={C.text}> Apply{"   "}</span>
-                  <span fg={C.red}>[n]</span>
-                  <span fg={C.text}> Cancel</span>
-                </>
-              )}
-            </text>
-          </box>
-        ) : null}
-      </box>
-    </box>
-  );
+  // Details / fix confirmation lines are rebuilt at the current width.
+  const detailWidth = Math.max(24, width - 4);
+  const fixFinding: Finding | undefined =
+    overlay?.kind === "fix" && dialogFix
+      ? dialogFinding ?? {
+          rule: dialogFix.rule,
+          severity: "warning",
+          message: dialogFix.title,
+          file: dialogFix.file,
+          line: dialogFix.line,
+          fixId: dialogFix.id,
+        }
+      : undefined;
+  const fixActionLine: Seg[] = overlay?.kind === "fix" && overlay.busy
+    ? [{ text: "Applying…", color: C.yellow }]
+    : [
+        { text: "[y]", color: C.green },
+        { text: " Apply   ", color: C.text },
+        { text: "[n]", color: C.red },
+        { text: " Cancel", color: C.text },
+      ];
+  const fixLines: Seg[][] | null =
+    fixFinding && dialogFix
+      ? [
+          ...buildFindingDetail(fixFinding, dialogFix, root, detailWidth, true, C),
+          [],
+          fixActionLine,
+        ]
+      : null;
 
   return (
     <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
-      {/* Top chrome: two compact bordered panes, like a status/filter bar */}
+      {/* Top chrome: two full-bleed bordered panes */}
       <box flexDirection="row" height={3} backgroundColor={fill(C.bg)}>
         <box
           width={filterPaneWidth}
@@ -1383,9 +1108,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           border
           borderStyle={borderMode}
           borderColor={searchOpen ? C.borderFocus : C.border}
-          title={
-            searchOpen ? ` Filter · ${VIEW_LABELS[view]} · search ` : ` Filter · ${VIEW_LABELS[view]} `
-          }
+          title={searchOpen ? " Filter · search " : " Filter "}
           titleColor={searchOpen ? C.cyan : C.dim}
           backgroundColor={fill(C.panel)}
           paddingLeft={1}
@@ -1409,7 +1132,6 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
             </text>
           )}
         </box>
-        <box width={1} />
         <box
           width={statusPaneWidth}
           height={3}
@@ -1470,51 +1192,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           )}
         </box>
       </box>
-      <box height={1} backgroundColor={fill(C.bg)} />
 
-      {fullOverlay ? (
-        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
-          {fullOverlay.kind === "help" ? (
-            <HelpPanel colors={C} fill={fill} border={borderMode} height={mainHeight} configPath={configPath} />
-          ) : null}
-          {fullOverlay.kind === "ruleHelp" ? (
-            <RuleHelpPanel
-              colors={C}
-              fill={fill}
-              border={borderMode}
-              height={mainHeight}
-              width={width}
-              rule={ruleInfoFor(fullOverlay.ruleId)}
-            />
-          ) : null}
-          {fullOverlay.kind === "palette" ? (
-            <PalettePanel
-              colors={C}
-              fill={fill}
-              border={borderMode}
-              height={mainHeight}
-              width={width}
-              query={fullOverlay.query}
-              items={paletteCommands.map(({ id, label, keys }) => ({ id, label, keys }))}
-              index={fullOverlay.index}
-            />
-          ) : null}
-          {fullOverlay.kind === "settings" ? (
-            <SettingsPanel
-              colors={C}
-              fill={fill}
-              border={borderMode}
-              height={mainHeight}
-              row={fullOverlay.row}
-              themeName={resolvedTheme.name}
-              themeId={themeId}
-              borderValue={border}
-              background={background}
-              configPath={configPath}
-            />
-          ) : null}
-        </box>
-      ) : overlay?.kind === "bulk" ? (
+      {overlay?.kind === "bulk" ? (
         <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
           <BulkFixPanel
             colors={C}
@@ -1526,7 +1205,72 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
             error={overlay.error}
           />
         </box>
-      ) : view === "overview" && overview ? (
+      ) : overlay?.kind === "help" ? (
+        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
+          <HelpPanel colors={C} fill={fill} border={borderMode} height={mainHeight} configPath={configPath} />
+        </box>
+      ) : overlay?.kind === "ruleHelp" ? (
+        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
+          <RuleHelpPanel
+            colors={C}
+            fill={fill}
+            border={borderMode}
+            height={mainHeight}
+            width={width}
+            rule={ruleInfoFor(overlay.ruleId)}
+          />
+        </box>
+      ) : overlay?.kind === "palette" ? (
+        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
+          <PalettePanel
+            colors={C}
+            fill={fill}
+            border={borderMode}
+            height={mainHeight}
+            width={width}
+            query={overlay.query}
+            items={paletteCommands.map(({ id, label, keys }) => ({ id, label, keys }))}
+            index={overlay.index}
+          />
+        </box>
+      ) : overlay?.kind === "settings" ? (
+        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
+          <SettingsPanel
+            colors={C}
+            fill={fill}
+            border={borderMode}
+            height={mainHeight}
+            row={overlay.row}
+            themeName={resolvedTheme.name}
+            themeId={themeId}
+            borderValue={border}
+            background={background}
+            configPath={configPath}
+          />
+        </box>
+      ) : overlay?.kind === "details" ? (
+        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
+          <DetailsPanel
+            colors={C}
+            fill={fill}
+            border={borderMode}
+            height={mainHeight}
+            title={overlay.title}
+            lines={overlay.lines}
+          />
+        </box>
+      ) : overlay?.kind === "fix" ? (
+        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
+          <DetailsPanel
+            colors={C}
+            fill={fill}
+            border={borderMode}
+            height={mainHeight}
+            title="Confirm fix"
+            lines={fixLines ?? []}
+          />
+        </box>
+      ) : overview ? (
         <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
           <OverviewPanel
             colors={C}
@@ -1535,13 +1279,11 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
             height={mainHeight}
             width={width}
             model={overview}
+            active={activePane}
+            selected={selected}
           />
         </box>
-      ) : (
-        <box flexDirection="column" height={mainHeight} backgroundColor={fill(C.bg)}>
-          {splitRow}
-        </box>
-      )}
+      ) : null}
 
       <FooterBar
         colors={C}

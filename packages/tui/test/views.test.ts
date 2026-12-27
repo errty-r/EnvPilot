@@ -228,6 +228,36 @@ describe("derived views", () => {
     expect(coverage.compose).toBe(2);
     expect(overview.totals).toEqual({ variables: 4, files: 2, reads: 4, fixes: 1, dynamicAccess: 1 });
   });
+
+  test("buildOverview options filter and sort panes independently", () => {
+    const dashboard = buildOverview(result(), catalog, "", {
+      severity: "warning",
+      file: ".env.example",
+      rule: null,
+      sorts: { findings: "file", variables: "name", files: "name", rules: "id" },
+    });
+    expect(dashboard.findings.map((f) => f.rule)).toEqual(["weak-default", "missing-local"]);
+    expect(dashboard.variables.map((v) => v.name)).toEqual([
+      "API_URL",
+      "DB_PASSWORD",
+      "NODE_ENV",
+      "PORT",
+    ]);
+    expect(dashboard.files.map((f) => f.label)).toEqual([
+      ".env.example",
+      ".env.local",
+      "src/app.ts",
+      "src/env.ts",
+    ]);
+    expect(dashboard.rules.map((r) => r.label)).toEqual([
+      "compose-unset",
+      "dynamic-access",
+      "invalid-format",
+      "missing-example",
+      "missing-local",
+      "weak-default",
+    ]);
+  });
 });
 
 describe("editor invocation", () => {
