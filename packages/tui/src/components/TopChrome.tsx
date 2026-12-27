@@ -72,15 +72,14 @@ export function TopChrome({
   const filterText = searchOpen
     ? `Search: ${searchDraft}▌`
     : filterSegs.map((segment) => `${segment.label}${segment.value}`).join("  ");
-  const topAvail = Math.max(1, width - 1); // 1-cell gap between the two panes
   const filterPaneWidth = Math.max(
     30,
     Math.min(
-      Math.floor(topAvail * 0.56),
-      Math.max(Math.floor(topAvail * 0.44), displayWidth(filterText) + 4),
+      Math.floor(width * 0.56),
+      Math.max(Math.floor(width * 0.44), displayWidth(filterText) + 4),
     ),
   );
-  const statusPaneWidth = Math.max(24, topAvail - filterPaneWidth);
+  const statusPaneWidth = Math.max(24, width - filterPaneWidth);
   const statusPaneTitle = ` Status · ${truncate(root, Math.max(6, statusPaneWidth - 18))} `;
   const toneFg = (tone: Notice["tone"]) =>
     tone === "success"
@@ -122,7 +121,6 @@ export function TopChrome({
           </text>
         )}
       </box>
-      <box width={1} height={3} backgroundColor={fill(C.bg)} />
       <box
         width={statusPaneWidth}
         height={3}

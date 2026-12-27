@@ -57,13 +57,11 @@ export function OverviewPanel(props: {
 }) {
   const { colors: C, fill, border, height, model, active, selected } = props;
   const width = Math.max(40, props.width);
-  const avail = Math.max(18, height);
-  const rowSum = Math.max(18, avail - 1); // 1-cell vertical gap between rows
-  const rowA = Math.max(11, Math.min(rowSum - 7, Math.floor(rowSum * 0.54)));
-  const rowB = Math.max(7, rowSum - rowA);
-  const colSum = Math.max(40, width - 1); // 1-cell horizontal gap between columns
-  const leftW = Math.floor(colSum * 0.58);
-  const rightW = Math.max(20, colSum - leftW);
+  const avail = Math.max(20, height);
+  const rowA = Math.max(10, Math.min(avail - 10, Math.floor(avail * 0.5)));
+  const rowB = Math.max(10, avail - rowA);
+  const leftW = Math.floor(width * 0.58);
+  const rightW = Math.max(20, width - leftW);
   const leftInner = Math.max(14, leftW - 2);
   const rightInner = Math.max(14, rightW - 2);
   const contentWLeft = Math.max(8, leftInner - 1);
@@ -91,14 +89,14 @@ export function OverviewPanel(props: {
 
   // ---- 2: Files (top-right) ------------------------------------------------
   const minFilesHeight = 5;
-  const maxCoverageHeight = Math.max(5, rowA - 1 - minFilesHeight);
+  const maxCoverageHeight = Math.max(5, rowA - minFilesHeight);
   const compactRowsNeeded = Math.max(1, Math.ceil(model.coverage.length / 2));
   const coverageCapacity = Math.max(1, maxCoverageHeight - 2);
   const coverageRows = Math.min(compactRowsNeeded, coverageCapacity);
   const showCoverageTotals =
-    coverageCapacity > coverageRows && rowA - (coverageRows + 4) >= minFilesHeight;
+    coverageCapacity > coverageRows && rowA - (coverageRows + 3) >= minFilesHeight;
   const coverageHeight = coverageRows + 2 + (showCoverageTotals ? 1 : 0);
-  const filesHeight = Math.max(minFilesHeight, rowA - 1 - coverageHeight);
+  const filesHeight = Math.max(minFilesHeight, rowA - coverageHeight);
   const fileRowCount = Math.max(1, filesHeight - 2);
   const fileBarWidth = Math.max(4, Math.min(10, contentWRight - 20));
   const filePathWidth = Math.max(8, contentWRight - fileBarWidth - 4);
@@ -212,8 +210,6 @@ export function OverviewPanel(props: {
           ) : null}
         </box>
 
-        <box width={1} height={rowA} backgroundColor={fill(C.bg)} />
-
         <box width={rightW} height={rowA} flexDirection="column">
           <box
             width={rightW}
@@ -263,8 +259,6 @@ export function OverviewPanel(props: {
               </box>
             ) : null}
           </box>
-
-          <box height={1} backgroundColor={fill(C.bg)} />
 
           <box
             width={rightW}
@@ -320,8 +314,6 @@ export function OverviewPanel(props: {
           </box>
         </box>
       </box>
-
-      <box height={1} backgroundColor={fill(C.bg)} />
 
       {/* Bottom row: Findings | Rules */}
       <box flexDirection="row" width={width} height={rowB}>
@@ -385,8 +377,6 @@ export function OverviewPanel(props: {
             </box>
           ) : null}
         </box>
-
-        <box width={1} height={rowB} backgroundColor={fill(C.bg)} />
 
         <box
           width={rightW}
