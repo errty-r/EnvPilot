@@ -61,8 +61,11 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   windows (Findings, Files, Variables, Rules, Search, Source coverage), each using
   the configured border style and height-aware row budgets — keep them as distinct
   windows rather than one-column sections. Search uses `SearchPanel` both embedded
-  in Overview and as its own window above list views when `/` is active. Keep chrome
-  slim: no summary bar or counters in tabs; temporary notices go to the footer. The command
+  in Overview and as its own window above list views when `/` is active. Chrome is
+  two bordered top panes (`Filter · <view>` and `Status · <path>`), numbered pane
+  titles (`1: [Findings] · N`, `2: [Details]`), detail sections with `── Label ──`
+  separators and a one-line footer (brand · key hints · `theme · border · bg`).
+  Temporary notices appear in the Status pane. Keep this layout when adding UI. The command
   palette must stay short: themes are selected in the Settings overlay, never as
   one palette command per theme.
 - TUI layout math uses `packages/tui/src/lib/text.ts` (`truncate`, `padEnd`,

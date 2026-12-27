@@ -134,9 +134,9 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   created with `backgroundColor: "transparent"`; the root box only fills the screen
   when backgrounds are enabled. Keep this split when adding renderables.
 - TUI architecture: `app.tsx` holds state, effects, commands and key handling;
-  `components.tsx` renders chrome and overlays (`TopBar`, `SummaryBar`, `TabsBar`,
-  `FooterBar`, `OverviewPanel`, `PalettePanel`, `SettingsPanel`, `RuleHelpPanel`,
-  `BulkFixPanel`, `HelpPanel`); `lib/views.ts` has pure view models (filtering,
+  `components.tsx` renders chrome and overlays (`FooterBar`, `OverviewPanel`,
+  `SearchPanel`, `PalettePanel`, `SettingsPanel`, `RuleHelpPanel`, `BulkFixPanel`,
+  `HelpPanel`); `lib/views.ts` has pure view models (filtering,
   sorting, files/rules/overview aggregation, palette filtering); `lib/detail.ts`
   builds detail-pane lines; `lib/editor.ts` builds `$EDITOR` commands; `lib/text.ts`
   has display-width aware `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use
@@ -167,12 +167,17 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `?` opens rule help when a finding/rule/variable-with-findings is selected and
   falls back to keyboard shortcuts, `F1` always opens shortcuts. Keep the footer, help overlay
   and palette commands in sync.
-- Chrome stays uncluttered: the header has only brand/version, project path and live
-  indicator; tabs have no counters; temporary notices are shown in the footer's left
-  side (replacing key hints until dismissed) rather than in a top summary bar.
-- Search is a real window (`SearchPanel`): embedded in Overview as a live window
-  (input, match counts across views, hints) and shown as its own bordered window
-  above the list when `/` is pressed in other views. It never replaces the tabs.
+- Chrome follows a dense multi-pane dashboard layout: the top row has two bordered
+  `Filter` / `Status` panes (Filter shows the current view in its title plus search,
+  kind/file/rule filters, sort and visible count; Status shows the project path in
+  its title, live indicator and error/warning/info counters). There is no separate
+  header bar, summary bar or tabs row. Main panes are numbered and titled like
+  `1: [Findings] · 2`, `2: [Details]`; detail panes use `── Section ──` separators.
+  The footer shows brand, key hints and the `theme · border · bg` status. Temporary
+  notices appear in the Status pane (replacing stats until dismissed).
+- Search is a real window (`SearchPanel`): embedded in Overview as pane
+  `5: [Search]` (input, match counts across views, hints) and shown as its own
+  bordered window above the list when `/` is pressed in other views.
 - Theme/background/border switches outside Settings are session-only; persistence is
   the config file.
 - Minimum supported grid is 64 × 24 cells; below that the TUI shows a polite
