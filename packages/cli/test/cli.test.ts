@@ -85,6 +85,22 @@ describe("envpilot CLI", () => {
     expect(readFileSync(join(temp, ".env.example"), "utf8")).toContain("MISSING_VAR=");
   });
 
+  test("fix --safe previews and applies only safe fixes", async () => {
+    const previewTemp = copyFixture();
+    const preview = await run(["fix", previewTemp, "--safe"]);
+    expect(preview.code).toBe(0);
+    expect(preview.stdout).toContain("NODE_ENV=development");
+    expect(preview.stdout).not.toContain("MISSING_VAR=");
+    expect(readFileSync(join(previewTemp, ".env.local"), "utf8")).not.toContain("NODE_ENV=development");
+
+    const temp = copyFixture();
+    const res = await run(["fix", temp, "--write", "--safe"]);
+    expect(res.stdout).toContain("Applied 1 fix (");
+    expect(readFileSync(join(temp, ".env.local"), "utf8")).toContain("NODE_ENV=development");
+    expect(readFileSync(join(temp, ".env.example"), "utf8")).not.toContain("MISSING_VAR=");
+    expect(res.code).toBe(1); // other non-safe fixes and findings remain
+  });
+
   test("init creates envpilot.toml and refuses to overwrite", async () => {
     const temp = copyFixture();
     const first = await run(["init", temp]);

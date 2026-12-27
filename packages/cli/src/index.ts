@@ -212,27 +212,30 @@ program
   .description("show or apply automatic fixes")
   .argument("[path]", "project root", ".")
   .option("--write", "apply the fixes (preview only by default)", false)
+  .option("--safe", "only include fixes marked safe", false)
   .option("--json", "print the result as JSON", false)
   .option("--no-color", "disable colored output")
-  .action(async (path: string, options: { write: boolean; json: boolean; color?: boolean }) => {
+  .action(async (path: string, options: { write: boolean; safe: boolean; json: boolean; color?: boolean }) => {
     const root = resolve(path);
     const color = useColor(options.color);
     const result = await withAnalysis(root);
+    const fixes = options.safe ? result.fixes.filter((fix) => fix.safety === "safe") : result.fixes;
+    const noneMessage = options.safe ? "No safe automatic fixes available." : "No automatic fixes available.";
 
     if (!options.write) {
       if (options.json) {
-        console.log(JSON.stringify(result.fixes, null, 2));
+        console.log(JSON.stringify(fixes, null, 2));
         process.exit(0);
       }
-      if (result.fixes.length === 0) {
-        console.log("No automatic fixes available.");
+      if (fixes.length === 0) {
+        console.log(noneMessage);
         process.exit(0);
       }
-      printFixPreview(root, result.fixes, color);
+      printFixPreview(root, fixes, color);
       console.log("");
       console.log(
         paint(
-          `${count(result.fixes.length, "fix", "fixes")} available. Run \`envpilot fix --write\` to apply them (a backup is created before writing).`,
+          `${count(fixes.length, "fix", "fixes")} available. Run \`envpilot fix --write${options.safe ? " --safe" : ""}\` to apply them (a backup is created before writing).`,
           "dim",
           color,
         ),
@@ -240,18 +243,18 @@ program
       process.exit(0);
     }
 
-    if (result.fixes.length === 0) {
+    if (fixes.length === 0) {
       if (options.json) {
         console.log(JSON.stringify({ outcome: { applied: 0, files: [], errors: [] }, result }, null, 2));
       } else {
-        console.log("No automatic fixes available.");
+        console.log(noneMessage);
       }
       process.exit(exitCodeFor(result, "warning"));
     }
 
     let applied;
     try {
-      applied = await applyFixesOnce(root, result.fixes.map((f) => f.id), true);
+      applied = await applyFixesOnce(root, fixes.map((f) => f.id), true);
     } catch (error) {
       if (error instanceof EngineError) fail(error.message);
       fail(error instanceof Error ? error.message : String(error));
