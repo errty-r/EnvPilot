@@ -103,20 +103,27 @@ export function FooterBar(props: {
   fill: Fill;
   hints: KeyHint[];
   status: string;
+  notice?: Notice | null;
 }) {
-  const { colors: C, fill, hints, status } = props;
+  const { colors: C, fill, hints, status, notice } = props;
   return (
     <box height={1} flexDirection="row" backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
-      <box flexGrow={1} height={1}>
-        <text wrapMode="none" truncate fg={C.dim}>
-          {hints.map((hint, i) => (
-            <span key={`${hint.key}:${i}`}>
-              {i > 0 ? <span fg={C.faint}>{"  "}</span> : null}
-              <span fg={C.cyan}>{hint.key}</span>
-              <span fg={C.dim}> {hint.label}</span>
-            </span>
-          ))}
-        </text>
+      <box flexGrow={1} flexShrink={1} height={1}>
+        {notice ? (
+          <text wrapMode="none" truncate fg={toneColor(C, notice.tone)}>
+            {notice.text}
+          </text>
+        ) : (
+          <text wrapMode="none" truncate fg={C.dim}>
+            {hints.map((hint, i) => (
+              <span key={`${hint.key}:${i}`}>
+                {i > 0 ? <span fg={C.faint}>{"  "}</span> : null}
+                <span fg={C.cyan}>{hint.key}</span>
+                <span fg={C.dim}> {hint.label}</span>
+              </span>
+            ))}
+          </text>
+        )}
       </box>
       {status.length > 0 ? (
         <text wrapMode="none" fg={C.faint}>
@@ -282,6 +289,98 @@ function bar(count: number, max: number, width = 14): string {
   return "█".repeat(filled) + "░".repeat(Math.max(0, width - filled));
 }
 
+export interface SearchCounts {
+  findings: number;
+  files: number;
+  variables: number;
+  rules: number;
+}
+
+export interface OverviewSearch {
+  query: string;
+  active: boolean;
+  counts: SearchCounts;
+}
+
+/** A standalone small Search window. Used inside Overview and as a floating window while typing. */
+export function SearchPanel(props: {
+  colors: ThemeColors;
+  fill: Fill;
+  border: BorderStyle;
+  height: number;
+  width: number;
+  search: OverviewSearch;
+}) {
+  const { colors: C, fill, border, height, width, search } = props;
+  const { query, active, counts } = search;
+  const contentRows = Math.max(1, height - 2);
+  const hasQuery = query.trim().length > 0;
+  const count = (n: number, singular: string, plural = `${singular}s`) => (
+    <span fg={n > 0 ? C.cyan : C.faint}>{pluralize(n, singular, plural)}</span>
+  );
+  return (
+    <box
+      width={width}
+      height={height}
+      flexDirection="column"
+      border
+      borderStyle={border}
+      borderColor={active ? C.borderFocus : C.border}
+      title=" Search "
+      titleColor={active ? C.cyan : C.dim}
+      backgroundColor={fill(C.panel)}
+      paddingLeft={1}
+      paddingRight={1}
+    >
+      <box height={1}>
+        <text wrapMode="none" truncate fg={C.text}>
+          <span fg={C.cyan}>› </span>
+          {hasQuery ? query : <span fg={C.faint}>Search findings, files, rules, variables…</span>}
+          {active ? <span fg={C.cyan}>▌</span> : null}
+        </text>
+      </box>
+      {contentRows >= 2 ? (
+        <box height={1}>
+          {hasQuery ? (
+            <text wrapMode="none" truncate fg={C.faint}>
+              <span fg={C.dim}>{"Matches  "}</span>
+              {count(counts.findings, "finding")}
+              <span fg={C.faint}>{" · "}</span>
+              {count(counts.files, "file")}
+              <span fg={C.faint}>{" · "}</span>
+              {count(counts.variables, "variable")}
+              <span fg={C.faint}>{" · "}</span>
+              {count(counts.rules, "rule")}
+            </text>
+          ) : (
+            <text wrapMode="none" truncate fg={active ? C.dim : C.faint}>
+              {active ? "Type to search…" : "Press / to search across views"}
+            </text>
+          )}
+        </box>
+      ) : null}
+      {contentRows >= 3 ? (
+        <box height={1}>
+          <text wrapMode="none" truncate fg={C.faint}>
+            {active
+              ? "Enter apply · Esc cancel"
+              : hasQuery
+                ? "Esc clears · / edits · 1–5 open matching views"
+                : 'Try "port", "secret" or "missing"'}
+          </text>
+        </box>
+      ) : null}
+      {contentRows >= 4 && !active ? (
+        <box height={1}>
+          <text wrapMode="none" truncate fg={C.faint}>
+            Search filters every view
+          </text>
+        </box>
+      ) : null}
+    </box>
+  );
+}
+
 interface Budget {
   shown: number;
   more: boolean;
@@ -303,58 +402,60 @@ export function OverviewPanel(props: {
   height: number;
   width: number;
   model: OverviewModel;
+  search: OverviewSearch;
 }) {
-  const { colors: C, fill, border, height, model } = props;
+  const { colors: C, fill, border, height, model, search } = props;
   const width = Math.max(40, props.width);
   const gap = 1;
-  const topHeight = Math.max(4, Math.floor((height - 1) * 0.44));
-  const bottomHeight = Math.max(4, height - 1 - topHeight);
+  const avail = Math.max(15, height - 2);
+  const topHeight = Math.max(5, Math.floor(avail * 0.32));
+  const middleHeight = Math.max(5, Math.floor(avail * 0.36));
+  const bottomHeight = Math.max(5, avail - topHeight - middleHeight);
+
   const leftWidth = Math.floor((width - gap) * 0.56);
   const rightWidth = Math.max(20, width - gap - leftWidth);
   const leftTextWidth = Math.max(14, leftWidth - 4);
   const rightTextWidth = Math.max(14, rightWidth - 4);
-  const topRows = Math.max(1, topHeight - 2);
-  const bottomRows = Math.max(1, bottomHeight - 2);
 
   const sevColor = (value: Severity) =>
     value === "error" ? C.red : value === "warning" ? C.yellow : C.cyan;
   const sevIcon = (value: Severity) =>
     value === "error" ? "✖" : value === "warning" ? "▲" : "●";
 
-  // ---- Findings window ------------------------------------------------------
+  // ---- Findings window (top-left) ------------------------------------------
   const findingRuleWidth = Math.max(9, Math.min(17, Math.floor(leftTextWidth * 0.34)));
   const findingVarWidth = Math.max(7, Math.min(12, Math.floor(leftTextWidth * 0.24)));
-  const findingsBudget = fitRows(model.findings.length, topRows);
+  const findingsRows = Math.max(1, topHeight - 2 - 1); // summary line + rows
+  const findingsBudget = fitRows(model.findings.length, findingsRows);
 
-  // ---- Files window ---------------------------------------------------------
+  // ---- Files window (top-right) --------------------------------------------
   const fileBarWidth = Math.max(4, Math.min(10, rightTextWidth - 20));
   const filePathWidth = Math.max(8, rightTextWidth - fileBarWidth - 4);
   const maxFileCount = Math.max(1, ...model.files.map((file) => file.count));
-  const filesBudget = fitRows(model.files.length, topRows);
+  const filesBudget = fitRows(model.files.length, Math.max(1, topHeight - 2));
 
-  // ---- Rules window ---------------------------------------------------------
-  const rulesBarWidth = Math.max(4, Math.min(8, leftTextWidth - 24));
-  const ruleIdWidth = Math.max(10, leftTextWidth - rulesBarWidth - 6);
+  // ---- Variables window (middle-left) --------------------------------------
+  const varNameWidth = Math.max(8, Math.min(16, leftTextWidth - 24));
+  const varHeaders = ["EX", "LC", "CI", "CM", "CD", "DF"];
+  const varHeaderCells = varHeaders.map((label) => label.padEnd(3)).join("");
+  const variablesBudget = fitRows(model.variables.length, Math.max(1, middleHeight - 2 - 1));
+
+  // ---- Rules window (middle-right) -----------------------------------------
+  const rulesBarWidth = Math.max(3, Math.min(6, rightTextWidth - 22));
+  const ruleIdWidth = Math.max(8, rightTextWidth - 2 - rulesBarWidth - 4);
   const maxRuleCount = Math.max(1, ...model.rules.map((rule) => rule.count));
-  const rulesBudget = fitRows(model.rules.length, bottomRows);
+  const rulesBudget = fitRows(model.rules.length, Math.max(1, middleHeight - 2));
 
-  // ---- Source coverage window (coverage + severity if there is room) --------
-  const coverageBudget = fitRows(model.coverage.length, bottomRows);
-  const remainingCoverageRows = Math.max(0, bottomRows - coverageBudget.lines);
-  const showSeverity = remainingCoverageRows >= 5;
-  const severityBarWidth = Math.max(4, Math.min(10, rightTextWidth - 22));
-  const maxCoverage = Math.max(1, ...model.coverage.map((item) => item.total));
+  // ---- Source coverage window (bottom-right) -------------------------------
+  const coverageRows = Math.max(1, bottomHeight - 2);
   const coverageBarWidth = Math.max(4, Math.min(10, rightTextWidth - 22));
-  const maxSeverity = Math.max(
-    1,
-    model.bySeverity.error,
-    model.bySeverity.warning,
-    model.bySeverity.info,
-  );
+  const maxCoverage = Math.max(1, ...model.coverage.map((item) => item.total));
+  const compactCoverage = coverageRows < Math.min(model.coverage.length, 6);
+  const compactCoverageRows = Math.ceil(model.coverage.length / 2);
 
   return (
     <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
-      {/* Top row: Findings | Files */}
+      {/* Row 1: Findings | Files */}
       <box flexDirection="row" width={width} height={topHeight}>
         <box
           width={leftWidth}
@@ -369,10 +470,25 @@ export function OverviewPanel(props: {
           paddingLeft={1}
           paddingRight={1}
         >
+          <box height={1}>
+            <text wrapMode="none" truncate fg={C.text}>
+              <span fg={model.bySeverity.error > 0 ? C.red : C.dim}>
+                ✖ {pluralize(model.bySeverity.error, "error")}
+              </span>
+              <span fg={C.faint}>{"  "}</span>
+              <span fg={model.bySeverity.warning > 0 ? C.yellow : C.dim}>
+                ▲ {pluralize(model.bySeverity.warning, "warning")}
+              </span>
+              <span fg={C.faint}>{"  "}</span>
+              <span fg={model.bySeverity.info > 0 ? C.cyan : C.dim}>
+                ● {pluralize(model.bySeverity.info, "info")}
+              </span>
+            </text>
+          </box>
           {model.findings.length === 0 ? (
             <box height={1}>
               <text wrapMode="none" truncate fg={C.green}>
-                ✓ No findings — configuration looks healthy
+                ✓ Configuration looks healthy
               </text>
             </box>
           ) : (
@@ -446,13 +562,78 @@ export function OverviewPanel(props: {
         </box>
       </box>
 
-      <box height={1} backgroundColor={fill(C.bg)} />
+      <box height={gap} backgroundColor={fill(C.bg)} />
 
-      {/* Bottom row: Rules | Source coverage */}
-      <box flexDirection="row" width={width} height={bottomHeight}>
+      {/* Row 2: Variables | Rules */}
+      <box flexDirection="row" width={width} height={middleHeight}>
         <box
           width={leftWidth}
-          height={bottomHeight}
+          height={middleHeight}
+          flexDirection="column"
+          border
+          borderStyle={border}
+          borderColor={C.border}
+          title={` Variables (${model.variables.length}) `}
+          titleColor={C.dim}
+          backgroundColor={fill(C.panel)}
+          paddingLeft={1}
+          paddingRight={1}
+        >
+          <box height={1}>
+            <text wrapMode="none" truncate fg={C.faint}>
+              {padEnd("VARIABLE", varNameWidth + 1)}
+              {varHeaderCells}
+              {" TYPE"}
+            </text>
+          </box>
+          {model.variables.length === 0 ? (
+            <box height={1}>
+              <text fg={C.faint}>none</text>
+            </box>
+          ) : (
+            model.variables.slice(0, variablesBudget.shown).map((variable, index) => {
+              const p = variable.presence;
+              const flags = [
+                p.example,
+                p.local,
+                p.ci,
+                p.compose,
+                p.code,
+                Boolean(p.dockerfile),
+              ];
+              const typeMax = Math.max(4, leftTextWidth - (varNameWidth + 20));
+              return (
+                <box key={`${variable.name}:${index}`} height={1}>
+                  <text wrapMode="none" truncate fg={C.text}>
+                    <span fg={C.text}>
+                      {padEnd(truncate(variable.name, varNameWidth - 1), varNameWidth)}{" "}
+                    </span>
+                    {flags.map((present, fi) => (
+                      <span key={fi} fg={present ? C.green : C.faint}>
+                        {present ? "●" : "·"}
+                        {"  "}
+                      </span>
+                    ))}
+                    <span fg={C.cyan}>{truncate(variable.typeLabel, typeMax)}</span>
+                  </text>
+                </box>
+              );
+            })
+          )}
+          {variablesBudget.more ? (
+            <box height={1}>
+              <text wrapMode="none" truncate fg={C.faint}>
+                … {model.variables.length - variablesBudget.shown} more · press 4
+              </text>
+            </box>
+          ) : null}
+        </box>
+
+        <box width={gap} height={middleHeight} backgroundColor={fill(C.bg)} />
+
+        <box
+          width={rightWidth}
+          height={middleHeight}
           flexDirection="column"
           border
           borderStyle={border}
@@ -495,6 +676,20 @@ export function OverviewPanel(props: {
             </box>
           ) : null}
         </box>
+      </box>
+
+      <box height={gap} backgroundColor={fill(C.bg)} />
+
+      {/* Row 3: Search | Source coverage */}
+      <box flexDirection="row" width={width} height={bottomHeight}>
+        <SearchPanel
+          colors={C}
+          fill={fill}
+          border={border}
+          height={bottomHeight}
+          width={leftWidth}
+          search={search}
+        />
 
         <box width={gap} height={bottomHeight} backgroundColor={fill(C.bg)} />
 
@@ -511,61 +706,48 @@ export function OverviewPanel(props: {
           paddingLeft={1}
           paddingRight={1}
         >
-          {coverageBudget.shown > 0
-            ? model.coverage.slice(0, coverageBudget.shown).map((item) => (
+          {compactCoverage ? (
+            Array.from({ length: Math.min(compactCoverageRows, coverageRows) }).map((_, row) => {
+              const cellWidth = Math.max(10, Math.floor((rightTextWidth - 2) / 2));
+              return (
+                <box key={`cov:${row}`} height={1}>
+                  <text wrapMode="none" truncate fg={C.text}>
+                    {[0, 1].map((col) => {
+                      const item = model.coverage[row * 2 + col];
+                      if (!item) return <span key={col}>{" ".repeat(cellWidth + 2)}</span>;
+                      return (
+                        <span key={col}>
+                          <span fg={C.dim}>
+                            {padEnd(truncate(item.source, cellWidth - 4), cellWidth - 3)}
+                          </span>
+                          <span fg={item.present > 0 ? C.cyan : C.faint}>
+                            {item.present}/{item.total}
+                          </span>
+                          {col === 0 ? <span fg={C.faint}>{"  "}</span> : null}
+                        </span>
+                      );
+                    })}
+                  </text>
+                </box>
+              );
+            })
+          ) : (
+            <>
+              {model.coverage.slice(0, coverageRows).map((item) => (
                 <box key={item.source} height={1}>
                   <text wrapMode="none" truncate fg={C.text}>
                     <span fg={C.dim}>{padEnd(item.source, 11)}</span>
-                    <span fg={C.cyan}>{bar(item.present, maxCoverage, coverageBarWidth)}{" "}</span>
+                    <span fg={item.present > 0 ? C.cyan : C.faint}>
+                      {bar(item.present, maxCoverage, coverageBarWidth)}{" "}
+                    </span>
                     <span fg={C.dim}>
                       {item.present}/{item.total}
                     </span>
                   </text>
                 </box>
-              ))
-            : null}
-          {coverageBudget.more ? (
-            <box height={1}>
-              <text wrapMode="none" truncate fg={C.faint}>
-                … {model.coverage.length - coverageBudget.shown} more sources
-              </text>
-            </box>
-          ) : null}
-          {showSeverity ? (
-            <>
-              <box height={1} />
-              <box height={1}>
-                <text fg={C.dim}>Severity</text>
-              </box>
-              <box height={1}>
-                <text wrapMode="none" truncate fg={C.text}>
-                  <span fg={C.red}>{padEnd("✖ errors", 12)}</span>
-                  <span fg={C.red}>
-                    {bar(model.bySeverity.error, maxSeverity, severityBarWidth)}{" "}
-                  </span>
-                  <span fg={C.text}>{model.bySeverity.error}</span>
-                </text>
-              </box>
-              <box height={1}>
-                <text wrapMode="none" truncate fg={C.text}>
-                  <span fg={C.yellow}>{padEnd("▲ warnings", 12)}</span>
-                  <span fg={C.yellow}>
-                    {bar(model.bySeverity.warning, maxSeverity, severityBarWidth)}{" "}
-                  </span>
-                  <span fg={C.text}>{model.bySeverity.warning}</span>
-                </text>
-              </box>
-              <box height={1}>
-                <text wrapMode="none" truncate fg={C.text}>
-                  <span fg={C.cyan}>{padEnd("● infos", 12)}</span>
-                  <span fg={C.cyan}>
-                    {bar(model.bySeverity.info, maxSeverity, severityBarWidth)}{" "}
-                  </span>
-                  <span fg={C.text}>{model.bySeverity.info}</span>
-                </text>
-              </box>
+              ))}
             </>
-          ) : null}
+          )}
         </box>
       </box>
     </box>

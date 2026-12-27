@@ -205,6 +205,13 @@ describe("derived views", () => {
     expect(overview.rules[0]!.label).toBe("invalid-format");
     expect(overview.rules.at(-1)!.label).toBe("compose-unset");
     expect(overview.rules.at(-1)!.count).toBe(0);
+    expect(overview.variables.map((v) => v.name)).toEqual([
+      "PORT",
+      "NODE_ENV",
+      "DB_PASSWORD",
+      "API_URL",
+    ]);
+    expect(overview.variables[0]).toMatchObject({ name: "PORT", typeLabel: "port" });
     // All files, most findings first.
     expect(overview.files.map((f) => f.label)).toEqual([
       ".env.example",

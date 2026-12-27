@@ -2,6 +2,7 @@ import {
   formatValueType,
   type AnalysisResult,
   type Finding,
+  type Presence,
   type RuleInfo,
   type Severity,
   type VariableReport,
@@ -292,12 +293,19 @@ export interface OverviewFinding {
   location: string;
 }
 
+export interface OverviewVariable {
+  name: string;
+  presence: Presence;
+  typeLabel: string;
+}
+
 export interface OverviewModel {
   bySeverity: { error: number; warning: number; info: number };
   totalFindings: number;
   findings: OverviewFinding[];
   rules: BarItem[];
   files: BarItem[];
+  variables: OverviewVariable[];
   coverage: CoverageItem[];
   totals: {
     variables: number;
@@ -328,6 +336,16 @@ export function buildOverview(result: AnalysisResult, catalog: RuleInfo[]): Over
   const files: BarItem[] = buildFileItems(result)
     .sort((a, b) => b.total - a.total || compareText(a.path, b.path))
     .map((file) => ({ label: file.path, count: file.total }));
+  const variables: OverviewVariable[] = sortVariables(
+    result.variables,
+    result.findings,
+    "",
+    "severity",
+  ).map((variable) => ({
+    name: variable.name,
+    presence: variable.presence,
+    typeLabel: formatValueType(variable.valueType),
+  }));
 
   const all = result.variables;
   const count = (pick: (v: VariableReport) => boolean) => all.filter(pick).length;
@@ -354,6 +372,7 @@ export function buildOverview(result: AnalysisResult, catalog: RuleInfo[]): Over
     findings,
     rules,
     files,
+    variables,
     coverage,
     totals: {
       variables: result.summary.variables,

@@ -33,8 +33,8 @@ import {
   OverviewPanel,
   PalettePanel,
   RuleHelpPanel,
+  SearchPanel,
   SettingsPanel,
-  SummaryBar,
   TabsBar,
   TopBar,
   borderStyleFor,
@@ -76,7 +76,7 @@ import {
 type Filter = "all" | Severity;
 const FILTERS: Filter[] = ["all", "error", "warning", "info"];
 const MIN_WIDTH = 64;
-const MIN_HEIGHT = 18;
+const MIN_HEIGHT = 24;
 
 type Overlay =
   | { kind: "fix"; fixId: string; busy: boolean; error?: string }
@@ -264,6 +264,27 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   const variablesAll = result?.variables ?? [];
   const effectiveSearch = searchOpen ? searchDraft : search;
 
+  const searchCounts = useMemo(() => {
+    if (!result) return { findings: 0, files: 0, variables: 0, rules: 0 };
+    return {
+      findings: filterFindings(findings, {
+        severity: "all",
+        search: effectiveSearch,
+        file: null,
+        rule: null,
+      }).length,
+      files: buildFileItems(result).filter((item) =>
+        matchesQuery([item.path, item.kind], effectiveSearch),
+      ).length,
+      variables: variablesAll.filter((v) =>
+        matchesQuery([v.name, formatValueType(v.valueType), v.typeSource], effectiveSearch),
+      ).length,
+      rules: buildRuleItems(result, catalog).filter((item) =>
+        matchesQuery([item.id, item.title, item.category], effectiveSearch),
+      ).length,
+    };
+  }, [result, findings, variablesAll, catalog, effectiveSearch]);
+
   const shownFindings = useMemo(
     () =>
       sortFindings(
@@ -420,6 +441,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
 
   const openFix = () => {
     if (view !== "findings" || !currentFinding || !resultRef.current) return;
+    setNotice(null);
     const fix = resultRef.current.fixes.find((f) => f.id === currentFinding.fixId);
     if (!fix) {
       setWarn("No automatic fix for this finding");
@@ -449,6 +471,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
 
   const openBulkApply = () => {
     if (!result) return;
+    setNotice(null);
     const selectedIds = [...selectedFixes].filter((id) => result.fixes.some((fix) => fix.id === id));
     const safeIds = result.fixes.filter((fix) => fix.safety === "safe").map((fix) => fix.id);
     const ids = selectedIds.length > 0 ? selectedIds : safeIds;
@@ -581,6 +604,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   };
 
   const openSettings = () => {
+    setNotice(null);
     setOverlay({
       kind: "settings",
       row: 0,
@@ -588,7 +612,10 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     });
   };
 
-  const openPalette = () => setOverlay({ kind: "palette", query: "", index: 0 });
+  const openPalette = () => {
+    setNotice(null);
+    setOverlay({ kind: "palette", query: "", index: 0 });
+  };
 
   const openRuleHelp = (ruleId?: string) => {
     let target = ruleId;
@@ -597,6 +624,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     if (!target && view === "variables" && currentVariable) {
       target = findings.find((f) => f.variable === currentVariable.name)?.rule;
     }
+    setNotice(null);
     if (target) setOverlay({ kind: "ruleHelp", ruleId: target });
     else setOverlay({ kind: "help" });
   };
@@ -930,7 +958,10 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
 
   // ---- layout numbers -------------------------------------------------------
   const mainHeight = Math.max(1, height - 5);
-  const panelContentHeight = Math.max(1, mainHeight - 2);
+  const overviewView = view === "overview";
+  // Outside Overview, an active search opens a separate Search window above the panels.
+  const listAreaHeight = searchOpen && !overviewView ? Math.max(8, mainHeight - 6) : mainHeight;
+  const panelContentHeight = Math.max(1, listAreaHeight - 2);
   const visibleRows = Math.max(1, panelContentHeight - 2);
   const detailRows = panelContentHeight;
   const gap = 1;
@@ -953,17 +984,13 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   if (fileFilter) filterParts.push(`file:${fileFilter}`);
   if (ruleFilter) filterParts.push(`rule:${ruleFilter}`);
   if (effectiveSearch) filterParts.push(`search:"${effectiveSearch}"`);
-  if (view !== "overview") filterParts.push(`sort:${sorts[view]}`);
+  if (view !== "overview" && sorts[view] !== defaultSortMode(view)) {
+    filterParts.push(`sort:${sorts[view]}`);
+  }
   const tabsRight = filterParts.length
     ? truncate(filterParts.join(" · "), Math.max(10, Math.floor(width * 0.42)))
     : "";
-  const tabItems: Array<{ id: View; count?: number }> = [
-    { id: "overview" },
-    { id: "findings", count: shownFindings.length },
-    { id: "files", count: fileItems.length },
-    { id: "variables", count: shownVariables.length },
-    { id: "rules", count: ruleItems.length },
-  ];
+  const tabItems: Array<{ id: View; count?: number }> = VIEWS.map((id) => ({ id }));
 
   // ---- list rows ------------------------------------------------------------
   const listRows: ReactNode[] = [];
@@ -1161,12 +1188,6 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
           ? " Variable "
           : " Rule ";
 
-  const summaryNotice: Notice | null = overlay?.kind === "fix" || overlay?.kind === "bulk"
-    ? overlay.error
-      ? { text: `error: ${overlay.error}`, tone: "error" }
-      : notice
-    : notice;
-
   let hints: KeyHint[];
   let status = `${resolvedTheme.name} · ${border} · bg ${background ? "on" : "off"}`;
   if (overlay?.kind === "fix" || overlay?.kind === "bulk") {
@@ -1216,8 +1237,131 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
     ];
   }
 
+  // Temporary notices live in the footer (left side) instead of a crowded top bar.
+  let footerNotice: Notice | null = null;
+  if (overlay?.kind === "fix" || overlay?.kind === "bulk") {
+    if (overlay.error) footerNotice = { text: `error: ${overlay.error}`, tone: "error" };
+  } else if (!overlay && !searchOpen) {
+    footerNotice = notice;
+  }
+
   const fullOverlay =
     overlay && overlay.kind !== "fix" && overlay.kind !== "bulk" ? overlay : null;
+  const searchState = { query: effectiveSearch, active: searchOpen, counts: searchCounts };
+
+  // Shared list + details layout for the Findings/Files/Variables/Rules views.
+  const splitRow = (
+    <box flexDirection="row" height={listAreaHeight} backgroundColor={fill(C.bg)}>
+      <box
+        width={leftWidth}
+        height={listAreaHeight}
+        flexDirection="column"
+        border
+        borderStyle={borderMode}
+        borderColor={dialogOpen ? C.border : C.borderFocus}
+        title={leftTitle}
+        titleColor={C.dim}
+        backgroundColor={fill(C.panel)}
+      >
+        <box height={1} paddingLeft={2} paddingRight={2} backgroundColor={fill(C.panel)}>
+          <text wrapMode="none" truncate fg={C.faint}>
+            {headerText}
+          </text>
+        </box>
+        <box height={1} paddingLeft={2} paddingRight={2} backgroundColor={fill(C.panel)}>
+          <text wrapMode="none" fg={C.border}>
+            {"─".repeat(Math.max(1, leftInner))}
+          </text>
+        </box>
+        {listLength === 0 ? (
+          <box
+            flexGrow={1}
+            flexDirection="column"
+            alignItems="center"
+            justifyContent="center"
+            paddingLeft={2}
+            paddingRight={2}
+          >
+            <text fg={C.text}>{emptyTitle}</text>
+            <text fg={C.dim}>{emptySubtitle}</text>
+          </box>
+        ) : (
+          listRows
+        )}
+      </box>
+
+      <box width={gap} height={listAreaHeight} backgroundColor={fill(C.bg)} />
+
+      <box
+        width={rightWidth}
+        height={listAreaHeight}
+        flexDirection="column"
+        border
+        borderStyle={borderMode}
+        borderColor={C.border}
+        title={rightTitle}
+        titleColor={C.dim}
+        backgroundColor={fill(C.panel)}
+      >
+        {visibleDetail.length === 0 ? (
+          <box
+            flexGrow={1}
+            flexDirection="column"
+            alignItems="center"
+            justifyContent="center"
+            paddingLeft={2}
+            paddingRight={2}
+          >
+            <text fg={C.text}>
+              {view === "findings"
+                ? "Select a finding"
+                : view === "files"
+                  ? "Select a file"
+                  : view === "variables"
+                    ? "Select a variable"
+                    : "Select a rule"}
+            </text>
+            <text fg={C.dim}>Use ↑↓ or j k to move.</text>
+          </box>
+        ) : (
+          visibleDetail.map((segments, index) => (
+            <box key={index} height={1} paddingLeft={2} paddingRight={2}>
+              <text wrapMode="none" truncate fg={C.text}>
+                {segments.length === 0
+                  ? " "
+                  : segments.map((segment, si) => (
+                      <span key={si} fg={segment.color ?? C.text}>
+                        {segment.text}
+                      </span>
+                    ))}
+              </text>
+            </box>
+          ))
+        )}
+        {detailOverflow ? (
+          <box height={1} paddingLeft={2} paddingRight={2}>
+            <text fg={C.faint}>… {overflowCount} more lines</text>
+          </box>
+        ) : null}
+        {dialogOpen ? (
+          <box height={1} justifyContent="flex-end" paddingLeft={2} paddingRight={2}>
+            <text wrapMode="none" truncate>
+              {dialogOverlay?.busy ? (
+                <span fg={C.yellow}>Applying…</span>
+              ) : (
+                <>
+                  <span fg={C.green}>[y]</span>
+                  <span fg={C.text}> Apply{"   "}</span>
+                  <span fg={C.red}>[n]</span>
+                  <span fg={C.text}> Cancel</span>
+                </>
+              )}
+            </text>
+          </box>
+        ) : null}
+      </box>
+    </box>
+  );
 
   return (
     <box flexDirection="column" width={width} height={height} backgroundColor={fill(C.bg)}>
@@ -1229,19 +1373,8 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
         watching={watching}
         width={width}
       />
-      <SummaryBar colors={C} fill={fill} summary={result.summary} notice={summaryNotice} width={width} />
-      {searchOpen ? (
-        <box height={1} flexDirection="row" backgroundColor={fill(C.bar)} paddingLeft={1} paddingRight={1}>
-          <text wrapMode="none" truncate fg={C.text}>
-            <span fg={C.cyan}>Search: </span>
-            {searchDraft}
-            <span fg={C.cyan}>▌</span>
-            <span fg={C.faint}>{"   "}Enter apply · Esc cancel</span>
-          </text>
-        </box>
-      ) : (
-        <TabsBar colors={C} fill={fill} active={view} items={tabItems} right={tabsRight} />
-      )}
+      <TabsBar colors={C} fill={fill} active={view} items={tabItems} right={tabsRight} />
+      <box height={1} backgroundColor={fill(C.bg)} />
 
       {fullOverlay ? (
         <box
@@ -1327,129 +1460,43 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
             height={mainHeight}
             width={width - 2}
             model={overview}
+            search={searchState}
           />
         </box>
-      ) : (
+      ) : searchOpen ? (
         <box
-          flexDirection="row"
+          flexDirection="column"
           height={mainHeight}
           paddingLeft={1}
           paddingRight={1}
           marginBottom={1}
           backgroundColor={fill(C.bg)}
         >
-          <box
-            width={leftWidth}
-            height={mainHeight}
-            flexDirection="column"
-            border
-            borderStyle={borderMode}
-            borderColor={dialogOpen ? C.border : C.borderFocus}
-            title={leftTitle}
-            titleColor={C.dim}
-            backgroundColor={fill(C.panel)}
-          >
-            <box height={1} paddingLeft={2} paddingRight={2} backgroundColor={fill(C.panel)}>
-              <text wrapMode="none" truncate fg={C.faint}>
-                {headerText}
-              </text>
-            </box>
-            <box height={1} paddingLeft={2} paddingRight={2} backgroundColor={fill(C.panel)}>
-              <text wrapMode="none" fg={C.border}>
-                {"─".repeat(Math.max(1, leftInner))}
-              </text>
-            </box>
-            {listLength === 0 ? (
-              <box
-                flexGrow={1}
-                flexDirection="column"
-                alignItems="center"
-                justifyContent="center"
-                paddingLeft={2}
-                paddingRight={2}
-              >
-                <text fg={C.text}>{emptyTitle}</text>
-                <text fg={C.dim}>{emptySubtitle}</text>
-              </box>
-            ) : (
-              listRows
-            )}
-          </box>
-
-          <box width={gap} height={mainHeight} backgroundColor={fill(C.bg)} />
-
-          <box
-            width={rightWidth}
-            height={mainHeight}
-            flexDirection="column"
-            border
-            borderStyle={borderMode}
-            borderColor={C.border}
-            title={rightTitle}
-            titleColor={C.dim}
-            backgroundColor={fill(C.panel)}
-          >
-            {visibleDetail.length === 0 ? (
-              <box
-                flexGrow={1}
-                flexDirection="column"
-                alignItems="center"
-                justifyContent="center"
-                paddingLeft={2}
-                paddingRight={2}
-              >
-                <text fg={C.text}>
-                  {view === "findings"
-                    ? "Select a finding"
-                    : view === "files"
-                      ? "Select a file"
-                      : view === "variables"
-                        ? "Select a variable"
-                        : "Select a rule"}
-                </text>
-                <text fg={C.dim}>Use ↑↓ or j k to move.</text>
-              </box>
-            ) : (
-              visibleDetail.map((segments, index) => (
-                <box key={index} height={1} paddingLeft={2} paddingRight={2}>
-                  <text wrapMode="none" truncate fg={C.text}>
-                    {segments.length === 0
-                      ? " "
-                      : segments.map((segment, si) => (
-                          <span key={si} fg={segment.color ?? C.text}>
-                            {segment.text}
-                          </span>
-                        ))}
-                  </text>
-                </box>
-              ))
-            )}
-            {detailOverflow ? (
-              <box height={1} paddingLeft={2} paddingRight={2}>
-                <text fg={C.faint}>… {overflowCount} more lines</text>
-              </box>
-            ) : null}
-            {dialogOpen ? (
-              <box height={1} justifyContent="flex-end" paddingLeft={2} paddingRight={2}>
-                <text wrapMode="none" truncate>
-                  {dialogOverlay?.busy ? (
-                    <span fg={C.yellow}>Applying…</span>
-                  ) : (
-                    <>
-                      <span fg={C.green}>[y]</span>
-                      <span fg={C.text}> Apply{"   "}</span>
-                      <span fg={C.red}>[n]</span>
-                      <span fg={C.text}> Cancel</span>
-                    </>
-                  )}
-                </text>
-              </box>
-            ) : null}
-          </box>
+          <SearchPanel
+            colors={C}
+            fill={fill}
+            border={borderMode}
+            height={5}
+            width={width - 2}
+            search={searchState}
+          />
+          <box height={1} backgroundColor={fill(C.bg)} />
+          {splitRow}
+        </box>
+      ) : (
+        <box
+          flexDirection="column"
+          height={mainHeight}
+          paddingLeft={1}
+          paddingRight={1}
+          marginBottom={1}
+          backgroundColor={fill(C.bg)}
+        >
+          {splitRow}
         </box>
       )}
 
-      <FooterBar colors={C} fill={fill} hints={hints} status={status} />
+      <FooterBar colors={C} fill={fill} hints={hints} status={status} notice={footerNotice} />
     </box>
   );
 }
