@@ -64,20 +64,25 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   (model from `buildOverview(..., query, options)` in `lib/views/overview.ts`) tiles five
   numbered sections: `1: [Variables]` top-left; `2: [Files]` top-right over the
   always-compact two-column `3: [Source coverage]`; `4: [Findings]` bottom-left;
-  `5: [Rules]` bottom-right. Top/bottom rows split height 50/50; the left column
-  is 58% wide. Panes butt together with zero gaps and share one horizontal inset:
-  1 cell after the left border, 0 before the right border (top panes via paddingLeft,
-  overview panes via the 1-cell `▸`/space marker/empty-state column, coverage via
-  one leading space); overlays keep 1-cell padding on both sides; long lists window
-  around the selection (`a–b of N · ↑↓`).
+  `5: [Rules]` bottom-right. Rows split roughly 54/46 (guards keep Files + Coverage
+  usable on compact terminals); the left column is 58% of the width minus the gap.
+  Panes keep full borders and are separated by a 1-cell background gap (columns
+  between left/right, rows between top bar/grid, grid rows, and Files/Coverage);
+  outer edges stay flush. Dashboard panes share one horizontal inset: 1 cell after
+  the left border, 0 before the right border (top panes via paddingLeft, overview
+  panes via the 1-cell `▸`/space marker/empty-state column, coverage via one leading
+  space); overlays keep 1-cell padding on both sides; long lists window around the
+  selection (`a–b of N · ↑↓`).
   `Tab`/`Shift+Tab` and number keys `1–5` focus panes in place in `PANES` order
   (1 variables, 2 files, 3 coverage, 4 findings, 5 rules); arrows move selection.
   Coverage is focusable but read-only (`Sort: —`, `Visible: 6`; arrows/sort no-op).
   Keep Coverage compact and do not duplicate severity totals inside Findings (they
   live in Status).
-- Chrome is full-bleed with two adjacent bordered top panes: `Filter` (active
-  filters + focused pane's sort/visible, grows 44–56% to fit) and `Status · <path>`
-  (live + counts, notices, or search hint/match counts). No separate Search window:
+- Chrome is full-bleed with full pane borders and small 1-cell gaps between panes
+  (Filter/Status, top bar/grid, grid columns/rows, Files/Coverage). The two top
+  panes are `Filter` (active filters + focused pane's sort/visible, grows 44–56% of
+  the available width to fit) and `Status · <path>` (live + counts, notices, or
+  search hint/match counts). No separate Search window:
   `/` turns Filter into the active input (`Filter · search`, `Search: …▌`) and
   Status shows `Type to search…` or `Matches  N findings · N files · N variables ·
   N rules`. Overlays replace the old detail screens: `DetailsPanel` for
