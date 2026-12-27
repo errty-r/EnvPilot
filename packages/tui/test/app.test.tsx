@@ -307,6 +307,12 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain("Files (2)");
     expect(frame).toContain("Rules (4)");
     expect(frame).toContain("Findings (2)");
+    // The dashboard is a grid of separate small windows, each with its own border.
+    expect(frame).toContain("╭─ Findings (2) ─");
+    expect(frame).toContain("╭─ Files (2) ─");
+    expect(frame).toContain("╭─ Rules (4) ─");
+    expect(frame).toContain("╭─ Source coverage ─");
+    expect((frame.match(/╭/g) ?? []).length).toBeGreaterThanOrEqual(4);
     expect(frame).toContain("↑↓ move");
     expect(frame).toContain(": commands");
     expect(frame).toContain("? help");
@@ -365,6 +371,8 @@ describe("EnvPilot TUI shell", () => {
     const straightFrame = await waitForText(straight.setup, "Source coverage");
     expect(straightFrame).toContain("┌");
     expect(straightFrame).not.toContain("╭");
+    expect(straightFrame).toContain("┌─ Findings (2) ─");
+    expect(straightFrame).toContain("┌─ Files (2) ─");
     expect(straightFrame).toContain("Midnight · straight · bg on");
   });
 
