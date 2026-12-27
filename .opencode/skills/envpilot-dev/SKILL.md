@@ -45,11 +45,21 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   the project root. `envpilot init` writes the TOML template.
 - User app config: `ENVPILOT_CONFIG` → `$XDG_CONFIG_HOME/envpilot/config.toml` →
   `~/.config/envpilot/config.toml`. `envpilot config init|path|show` manages it.
-  `[ui] theme = "system" | <theme id>`, `background = true|false`.
-- Themes are data-only in `packages/config/src/themes.ts`; `system` resolves via the
-  terminal light/dark mode (OpenTUI `themeMode`/`CliRenderEvents.THEME_MODE`, then
-  `COLORFGBG`, then dark). When adding a theme, define every `ThemeColors` key as a
+  `[ui] theme = "system" | <theme id>`, `background = true|false`,
+  `border = "rounded" | "straight"`.
+- Themes are data-only in `packages/config/src/themes.ts`; `system` mirrors
+  OpenCode: `renderer.getPalette({ size: 256 })` + `CliRenderEvents.PALETTE` /
+  `THEME_MODE`, mode from palette background → `themeMode` → `COLORFGBG` → dark, and
+  a palette derived from the terminal's own bg/fg/ANSI colors when available
+  (`terminal-theme.ts`). When adding a theme, define every `ThemeColors` key as a
   6-digit hex color; tests in `packages/config/test` check this.
+- Border style maps to OpenTUI `"rounded"` / `"single"` via `borderStyleFor()`.
+  Minimum supported grid is 64 × 18; below that the TUI shows a "Terminal too small"
+  screen. The `?` overlay lists all shortcuts; keep it in sync when adding keys.
+- TUI layout math uses `packages/tui/src/lib/text.ts` (`truncate`, `padEnd`,
+  `wrapText`, `pluralize`) so CJK/emoji/combining text stays aligned. Headless UI
+  tests in `packages/tui/test/app.test.tsx` use `@opentui/react/test-utils` with a
+  fake engine client — run `bun test packages/tui` after any UI change.
 - Test transparency by running the TUI with `--no-background` (or
   `background = false`) under `script` and asserting the log contains no
   `48;2;…` / `48;5;…` background sequences, e.g.:
@@ -90,6 +100,7 @@ itself, or falls back to the workspace source entry in a dev checkout.
 3. `bun run typecheck` and `bun test` pass.
 4. If behavior or UI changed, run the CLI/TUI against `fixtures/basic` (or a temp
    copy when applying fixes) and check the rendered output. For TUI changes also
-   smoke-test `--theme <id>` and `--no-background` under `script`.
+   smoke-test `--theme <id>`, `--no-background` and `--border straight` under
+   `script`, and run the headless UI tests (`bun test packages/tui`).
 5. Docs: update `AGENTS.md` and the relevant `.opencode/skills/*/SKILL.md` when you
    add config keys, commands, keys or invariants.

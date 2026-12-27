@@ -54,7 +54,8 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   read when no TOML exists; `envpilot init` scaffolds the TOML template.
 - **User app config**: `$ENVPILOT_CONFIG`, else
   `$XDG_CONFIG_HOME/envpilot/config.toml`, else `~/.config/envpilot/config.toml`.
-  Holds `[ui] theme = "system" | <theme-id>` and `background = true | false`.
+  Holds `[ui] theme = "system" | <theme-id>`, `background = true | false` and
+  `border = "rounded" | "straight"`.
   `envpilot config path|init|show` inspects/manages it; `envpilot themes` lists
   themes. Bad values are reported as warnings and fall back to defaults.
   `config.example.toml` is a documented sample; this repository's own analyzer
@@ -101,19 +102,37 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 - `packages/config/src/themes.ts` is the single theme registry: many dark and light
   palettes plus the special `system` theme (`SYSTEM_THEME_ID`). Every theme must
   define all `ThemeColors` keys as hex values.
-- `system` follows the terminal: `renderer.themeMode` / `waitForThemeMode` /
-  `CliRenderEvents.THEME_MODE`, with `COLORFGBG` and a dark default as fallback
-  (`detectSystemMode` in `packages/config/src/app-config.ts`).
+- `system` follows the terminal the way OpenCode's TUI does: on mount (and when
+  `CliRenderEvents.PALETTE` / `THEME_MODE` fire) the TUI calls
+  `renderer.getPalette({ size: 256 })`. Mode priority is palette background
+  brightness → `renderer.themeMode` → `COLORFGBG` → dark. When a usable palette is
+  available, `themeFromTerminalPalette` derives a full palette from the terminal's
+  background/foreground and ANSI colors 1–6; otherwise built-in dark/light base
+  palettes are used. Pure logic lives in `packages/config/src/terminal-theme.ts`.
+- Border style: `[ui] border = "rounded" | "straight"` (or `--border`) maps to
+  OpenTUI `borderStyle` `"rounded"` / `"single"` through `borderStyleFor()` in
+  `components.tsx`. `s` cycles it in the TUI.
 - Transparency: `background = false` (or `--no-background`) makes the TUI paint no
   background at all — no `backgroundColor` on bars, panels, rows or the root, and
   selection is shown with a `▸` marker instead of a highlight fill. The renderer is
   created with `backgroundColor: "transparent"`; the root box only fills the screen
   when backgrounds are enabled. Keep this split when adding renderables.
-- `packages/tui/src/app.tsx` holds the whole UI; `index.tsx` owns renderer/client
-  lifecycle; `args.ts` parses `--theme`, `--[no-]background`, `--config`, `--help`.
-  Keys: `↑↓/jk` move, `Tab` switch view, `f` filter, `Enter` fix dialog, `y/n`
-  confirm, `t` next theme, `b` toggle background, `r` refresh, `q` quit. Theme and
-  background switches inside the TUI are session-only; persistence is the config file.
+- TUI architecture: `app.tsx` holds state, effects and key handling;
+  `components.tsx` renders chrome (`TopBar`, `SummaryBar`, `FooterBar`, `HelpPanel`);
+  `lib/detail.ts` builds detail-pane lines; `lib/text.ts` has display-width aware
+  `truncate`/`padEnd`/`wrapText`/`pluralize` helpers (use them, not `.length`, for
+  layout math). `index.tsx` owns renderer/client lifecycle; `args.ts` parses
+  `--theme`, `--[no-]background`, `--border`, `--config`, `--help`.
+- Keys: `↑↓/jk` move, `Home/End`, `Tab` switch view, `f` filter, `Enter` fix dialog,
+  `y/n` confirm, `t` next theme, `b` toggle background, `s` toggle border style,
+  `?` help overlay, `r` refresh, `q` quit. Theme/background/border switches inside
+  the TUI are session-only; persistence is the config file.
+- Minimum supported grid is 64 × 18 cells; below that the TUI shows a polite
+  "Terminal too small" screen and recovers on resize. All screens (loading, error,
+  empty, help, fix dialog) have designed states.
+- Headless TUI tests live in `packages/tui/test/app.test.tsx` and use
+  `@opentui/react/test-utils` with a fake engine client (`testRender`, `mockInput`,
+  `captureCharFrame`, `captureSpans`). Extend them when changing the UI.
 - While a confirmation dialog is open and files change, the dialog closes instead of
   applying a stale fix.
 

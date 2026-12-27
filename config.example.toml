@@ -9,3 +9,6 @@ theme = "system"
 
 # Set to false to keep your terminal background: the TUI paints no backgrounds at all.
 background = true
+
+# Panel borders: "rounded" corners or "straight" lines (toggle with "s" inside the TUI).
+border = "rounded"
