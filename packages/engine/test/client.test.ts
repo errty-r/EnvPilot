@@ -43,7 +43,14 @@ describe("engine binary", () => {
     expect(rules).toContain("missing-example");
     const port = result.variables.find((v) => v.name === "PORT");
     expect(port?.valueType).toBe("port");
-    expect(port?.presence).toEqual({ example: true, local: true, ci: false, compose: false, code: true });
+    expect(port?.presence).toEqual({
+      example: true,
+      local: true,
+      ci: false,
+      compose: false,
+      code: true,
+      dockerfile: false,
+    });
     expect(result.fixes.map((f) => f.rule).sort()).toEqual(["missing-example", "missing-local"]);
     // Findings reference fixes.
     for (const finding of result.findings) {
