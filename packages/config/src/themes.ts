@@ -3,6 +3,8 @@
  * can list themes without pulling the terminal renderer into its binary.
  */
 
+import { themeFromTerminalPalette, type TerminalPalette } from "./terminal-theme";
+
 export type ThemeMode = "dark" | "light";
 
 export interface ThemeColors {
@@ -380,23 +382,44 @@ export function isThemeId(id: string): boolean {
   return id === SYSTEM_THEME_ID || THEME_BY_ID.has(id);
 }
 
-/** Resolves a theme id to a concrete palette. `system` follows `systemMode`. */
-export function resolveTheme(id: string, systemMode: ThemeMode = "dark"): Theme {
+/**
+ * Resolves a theme id to a concrete palette. `system` follows `systemMode` and,
+ * when the terminal reported its palette, derives its colors from that palette
+ * (like OpenCode's system theme); otherwise it uses the built-in dark/light base.
+ */
+export function resolveTheme(
+  id: string,
+  systemMode: ThemeMode = "dark",
+  terminalPalette?: TerminalPalette | null,
+): Theme {
   if (id === SYSTEM_THEME_ID) {
-    const base = systemMode === "light" ? SYSTEM_LIGHT : SYSTEM_DARK;
+    const derived = terminalPalette
+      ? themeFromTerminalPalette(terminalPalette, systemMode)
+      : null;
+    const colors =
+      derived ?? (systemMode === "light" ? SYSTEM_LIGHT : SYSTEM_DARK).colors;
     return {
       id: SYSTEM_THEME_ID,
       name: `System (${systemMode})`,
       mode: systemMode,
-      colors: base.colors,
+      colors,
     };
   }
-  return THEME_BY_ID.get(id) ?? resolveTheme(SYSTEM_THEME_ID, systemMode);
+  return (
+    THEME_BY_ID.get(id) ??
+    resolveTheme(SYSTEM_THEME_ID, systemMode, terminalPalette)
+  );
 }
 
 /** Resolves a theme id even if it is unknown (falls back to system). */
-export function resolveThemeSafe(id: string, systemMode: ThemeMode = "dark"): Theme {
-  return isThemeId(id) ? resolveTheme(id, systemMode) : resolveTheme(SYSTEM_THEME_ID, systemMode);
+export function resolveThemeSafe(
+  id: string,
+  systemMode: ThemeMode = "dark",
+  terminalPalette?: TerminalPalette | null,
+): Theme {
+  return isThemeId(id)
+    ? resolveTheme(id, systemMode, terminalPalette)
+    : resolveTheme(SYSTEM_THEME_ID, systemMode, terminalPalette);
 }
 
 export function nextThemeId(current: string): string {
