@@ -189,15 +189,30 @@ describe("derived views", () => {
     expect(dynamic.title.length).toBeGreaterThan(0);
   });
 
-  test("buildOverview aggregates severities, top rules, top files and coverage", () => {
+  test("buildOverview aggregates findings, rules, files, severities and coverage", () => {
     const overview = buildOverview(result(), catalog);
     expect(overview.bySeverity).toEqual({ error: 1, warning: 3, info: 1 });
     expect(overview.totalFindings).toBe(5);
-    // Top rules are ordered by count, then by rule id (all counts tie at 1 here).
-    expect(overview.topRules[0]!.label).toBe("dynamic-access");
-    expect(overview.topRules.every((r) => r.count === 1)).toBe(true);
-    expect(overview.topFiles[0]!.label).toBe(".env.example");
-    expect(overview.topFiles[0]!.count).toBe(2);
+    expect(overview.findings).toHaveLength(5);
+    expect(overview.findings[0]).toEqual({
+      severity: "error",
+      rule: "invalid-format",
+      variable: "PORT",
+      location: ".env.local:1",
+    });
+    // All rules are included, active ones first, then zero-count rules by severity.
+    expect(overview.rules).toHaveLength(6);
+    expect(overview.rules[0]!.label).toBe("invalid-format");
+    expect(overview.rules.at(-1)!.label).toBe("compose-unset");
+    expect(overview.rules.at(-1)!.count).toBe(0);
+    // All files, most findings first.
+    expect(overview.files.map((f) => f.label)).toEqual([
+      ".env.example",
+      ".env.local",
+      "src/app.ts",
+      "src/env.ts",
+    ]);
+    expect(overview.files[0]!.count).toBe(2);
     const coverage = Object.fromEntries(overview.coverage.map((c) => [c.source, c.present]));
     expect(coverage.example).toBe(4);
     expect(coverage.local).toBe(1);

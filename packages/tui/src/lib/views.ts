@@ -285,11 +285,19 @@ export interface CoverageItem {
   total: number;
 }
 
+export interface OverviewFinding {
+  severity: Severity;
+  rule: string;
+  variable?: string;
+  location: string;
+}
+
 export interface OverviewModel {
   bySeverity: { error: number; warning: number; info: number };
   totalFindings: number;
-  topRules: BarItem[];
-  topFiles: BarItem[];
+  findings: OverviewFinding[];
+  rules: BarItem[];
+  files: BarItem[];
   coverage: CoverageItem[];
   totals: {
     variables: number;
@@ -301,12 +309,25 @@ export interface OverviewModel {
 }
 
 export function buildOverview(result: AnalysisResult, catalog: RuleInfo[]): OverviewModel {
-  const rules = buildRuleItems(result, catalog)
-    .filter((rule) => rule.count > 0)
-    .sort((a, b) => b.count - a.count || compareText(a.id, b.id));
-  const files = buildFileItems(result)
-    .filter((file) => file.total > 0)
-    .sort((a, b) => b.total - a.total || compareText(a.path, b.path));
+  const findings: OverviewFinding[] = sortFindings(result.findings, "severity").map((finding) => ({
+    severity: finding.severity,
+    rule: finding.rule,
+    ...(finding.variable ? { variable: finding.variable } : {}),
+    location: finding.file
+      ? `${finding.file}${finding.line !== undefined ? `:${finding.line}` : ""}`
+      : "project",
+  }));
+  const rules: BarItem[] = buildRuleItems(result, catalog)
+    .sort(
+      (a, b) =>
+        b.count - a.count ||
+        severityRank(a.severity) - severityRank(b.severity) ||
+        compareText(a.id, b.id),
+    )
+    .map((rule) => ({ label: rule.id, count: rule.count, severity: rule.severity }));
+  const files: BarItem[] = buildFileItems(result)
+    .sort((a, b) => b.total - a.total || compareText(a.path, b.path))
+    .map((file) => ({ label: file.path, count: file.total }));
 
   const all = result.variables;
   const count = (pick: (v: VariableReport) => boolean) => all.filter(pick).length;
@@ -330,12 +351,9 @@ export function buildOverview(result: AnalysisResult, catalog: RuleInfo[]): Over
       info: result.findings.filter((f) => f.severity === "info").length,
     },
     totalFindings: result.findings.length,
-    topRules: rules.slice(0, 5).map((rule) => ({
-      label: rule.id,
-      count: rule.count,
-      severity: rule.severity,
-    })),
-    topFiles: files.slice(0, 5).map((file) => ({ label: file.path, count: file.total })),
+    findings,
+    rules,
+    files,
     coverage,
     totals: {
       variables: result.summary.variables,

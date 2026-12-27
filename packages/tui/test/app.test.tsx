@@ -294,11 +294,19 @@ describe("EnvPilot TUI shell", () => {
     expect(frame).toContain("1 error");
     expect(frame).toContain("1 warning");
     expect(frame).toContain("0 infos");
-    expect(frame).toContain("Severity");
-    expect(frame).toContain("Top rules");
-    expect(frame).toContain("Files with findings");
+    expect(frame).toContain("Findings");
+    expect(frame).toContain("Rules");
+    expect(frame).toContain("Files");
     expect(frame).toContain("Source coverage");
+    // The dashboard combines findings, rules, files and source coverage on one screen.
+    expect(frame).toContain("invalid-format");
+    expect(frame).toContain("missing-local");
+    expect(frame).toContain("weak-default");
     expect(frame).toContain(".env.example");
+    expect(frame).toContain(".env.local");
+    expect(frame).toContain("Files (2)");
+    expect(frame).toContain("Rules (4)");
+    expect(frame).toContain("Findings (2)");
     expect(frame).toContain("↑↓ move");
     expect(frame).toContain(": commands");
     expect(frame).toContain("? help");
@@ -611,7 +619,9 @@ describe("command palette", () => {
     const palette = await waitForText(setup, "Command palette");
     expect(palette).toContain("Go to Overview");
     expect(palette).toContain("Open settings & theme picker");
-    expect(palette).toContain("Theme: Tokyo Night");
+    // Individual themes are NOT palette commands; they live in the Settings picker.
+    expect(palette).not.toContain("Theme: Tokyo Night");
+    expect(palette).not.toContain("Theme: Dracula");
 
     await setup.mockInput.typeText("files");
     const filtered = await waitForText(setup, "Go to Files");
@@ -715,17 +725,23 @@ describe("settings and themes", () => {
     expect(back).not.toContain("Settings · Theme picker");
   });
 
-  test("palette lists direct theme commands", async () => {
+  test("palette does not list every theme and keeps theme switching in Settings", async () => {
     const { setup } = await renderApp({ ui: { theme: "midnight" } });
     await waitForText(setup, "Source coverage");
     setup.mockInput.pressKey(":");
     await waitForText(setup, "Command palette");
-    await setup.mockInput.typeText("theme: dracula");
-    const dracula = await waitForText(setup, "Theme: Dracula");
-    expect(dracula).toContain("Theme: Dracula");
+    await setup.mockInput.typeText("theme");
+    const filtered = await waitForText(setup, "Open settings & theme picker");
+    expect(filtered).not.toContain("Tokyo Night");
+    expect(filtered).not.toContain("Dracula");
+    expect(filtered).not.toContain("Catppuccin");
+    expect(filtered).not.toContain("Gruvbox");
+    expect(filtered).toContain("Next theme");
+
+    // Enter on the first match opens Settings, where all themes are available.
     setup.mockInput.pressEnter();
-    const applied = await waitForText(setup, "Dracula · rounded · bg on");
-    expect(applied).toContain("Theme: Dracula");
+    const settings = await waitForText(setup, "Settings · Theme picker");
+    expect(settings).toContain("Theme");
   });
 });
 

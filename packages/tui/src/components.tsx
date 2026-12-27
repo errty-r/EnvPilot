@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { BorderStyle as UiBorderStyle, ThemeColors } from "@envpilot/config";
-import type { Summary } from "@envpilot/engine";
+import type { Severity, Summary } from "@envpilot/engine";
 import { displayWidth, padEnd, pluralize, truncate } from "./lib/text";
 
 export type Fill = (color: string) => string | undefined;
@@ -282,19 +282,13 @@ function bar(count: number, max: number, width = 14): string {
   return "█".repeat(filled) + "░".repeat(Math.max(0, width - filled));
 }
 
-function OverviewSection({
-  colors: C,
-  title,
-  children,
-}: {
-  colors: ThemeColors;
-  title: string;
-  children: ReactNode;
-}) {
+function SectionTitle({ colors: C, label, children }: { colors: ThemeColors; label: string; children?: ReactNode }) {
   return (
-    <box flexDirection="column">
-      <text fg={C.dim}>{title}</text>
-      {children}
+    <box height={1}>
+      <text wrapMode="none" truncate fg={C.text}>
+        <span fg={C.dim}>{label}</span>
+        {children}
+      </text>
     </box>
   );
 }
@@ -308,13 +302,70 @@ export function OverviewPanel(props: {
   model: OverviewModel;
 }) {
   const { colors: C, fill, border, height, model } = props;
-  const innerWidth = Math.max(20, props.width - 8);
-  const columnWidth = Math.max(20, Math.floor((innerWidth - 2) / 2));
-  const barWidth = Math.max(6, Math.min(14, columnWidth - 26));
-  const maxSeverity = Math.max(1, model.bySeverity.error, model.bySeverity.warning, model.bySeverity.info);
-  const maxRule = Math.max(1, ...model.topRules.map((r) => r.count));
-  const maxFile = Math.max(1, ...model.topFiles.map((f) => f.count));
+  const innerWidth = Math.max(30, props.width - 6);
+  const leftWidth = Math.floor((innerWidth - 3) * 0.54);
+  const rightTextWidth = Math.max(20, innerWidth - leftWidth - 6);
+  const bodyRows = Math.max(4, height - 5);
+
+  // --- right column budgets: Files + Source coverage -------------------------
+  const coverageDesired = Math.min(model.coverage.length, 6);
+  const rightArea = Math.max(1, bodyRows - 3); // two headings + blank line
+  let filesBudget = Math.min(model.files.length, Math.max(1, rightArea - coverageDesired));
+  let filesMore = model.files.length > filesBudget;
+  if (filesMore && filesBudget > 1) {
+    filesBudget -= 1;
+    filesMore = model.files.length > filesBudget;
+  }
+  const filesLines = model.files.length === 0 ? 1 : filesBudget + (filesMore ? 1 : 0);
+  const coverageBudget = Math.min(model.coverage.length, Math.max(0, rightArea - filesLines));
+  const coverageMore = model.coverage.length > coverageBudget;
+
+  // --- left column budgets: Findings + Rules + Severity ----------------------
+  const showSeverity = bodyRows >= 12;
+  const fixedLeft = 3 + (showSeverity ? 5 : 0); // headings + blanks
+  const flexible = Math.max(1, bodyRows - fixedLeft);
+  let findingsBudget = Math.min(
+    model.findings.length,
+    Math.max(1, Math.floor(flexible * 0.55)),
+  );
+  let findingsMore = model.findings.length > findingsBudget;
+  if (findingsMore && findingsBudget > 2) {
+    findingsBudget -= 1;
+    findingsMore = model.findings.length > findingsBudget;
+  }
+  const findingsLines =
+    model.findings.length === 0 ? 1 : findingsBudget + (findingsMore ? 1 : 0);
+  const rulesRemaining = Math.max(0, flexible - Math.min(flexible, findingsLines));
+  let rulesBudget = Math.min(model.rules.length, rulesRemaining);
+  let rulesMore = model.rules.length > rulesBudget;
+  if (rulesMore && rulesRemaining > 0) {
+    rulesBudget = Math.max(0, rulesRemaining - 1);
+    rulesMore = model.rules.length > rulesBudget;
+  } else if (rulesRemaining === 0) {
+    rulesMore = false;
+  }
+
+  const ruleWidth = Math.max(10, Math.min(17, Math.floor(leftWidth * 0.34)));
+  const varWidth = Math.max(8, Math.min(12, Math.floor(leftWidth * 0.25)));
+  const maxRuleCount = Math.max(1, ...model.rules.map((r) => r.count));
+  const ruleBarWidth = Math.max(4, Math.min(8, leftWidth - 2 - ruleWidth - 8));
+  const maxFileCount = Math.max(1, ...model.files.map((f) => f.count));
+  const fileBarWidth = Math.max(4, Math.min(10, rightTextWidth - 16));
+  const filePathWidth = Math.max(10, rightTextWidth - fileBarWidth - 5);
   const maxCoverage = Math.max(1, ...model.coverage.map((c) => c.total));
+  const coverageBarWidth = Math.max(4, Math.min(12, rightTextWidth - 21));
+  const maxSeverity = Math.max(
+    1,
+    model.bySeverity.error,
+    model.bySeverity.warning,
+    model.bySeverity.info,
+  );
+  const severityBarWidth = Math.max(4, Math.min(10, leftWidth - 20));
+
+  const sevColor = (value: Severity) =>
+    value === "error" ? C.red : value === "warning" ? C.yellow : C.cyan;
+  const sevIcon = (value: Severity) =>
+    value === "error" ? "✖" : value === "warning" ? "▲" : "●";
 
   return (
     <box
@@ -334,89 +385,175 @@ export function OverviewPanel(props: {
       <text wrapMode="none" truncate fg={C.text}>
         {pluralize(model.totalFindings, "finding")}
         <span fg={C.dim}>
-          {" "}across {pluralize(model.totals.files, "file")} · {pluralize(model.totals.variables, "variable")} ·{" "}
-          {pluralize(model.totals.reads, "read")} · {pluralize(model.totals.fixes, "fix", "fixes")}
+          {" "}across {pluralize(model.totals.files, "file")} ·{" "}
+          {pluralize(model.totals.variables, "variable")} · {pluralize(model.totals.reads, "read")} ·{" "}
+          {pluralize(model.totals.fixes, "fix", "fixes")}
         </span>
       </text>
       <box height={1} />
-      <box flexDirection="row">
-        <box flexDirection="column" width={columnWidth}>
-          <OverviewSection colors={C} title="Severity">
-            <box height={1}>
-              <text wrapMode="none" truncate fg={C.text}>
-                <span fg={C.red}>✖ errors  </span>
-                <span fg={C.red}>{bar(model.bySeverity.error, maxSeverity, barWidth)}</span>
-                <span fg={C.text}> {model.bySeverity.error}</span>
-              </text>
+
+      <box flexDirection="row" flexGrow={1} height={bodyRows}>
+        {/* Left column: findings, rules, severity */}
+        <box width={leftWidth} flexDirection="column">
+          <SectionTitle colors={C} label={`Findings (${model.findings.length})`}>
+            <span fg={C.faint}>{"  "}</span>
+            <span fg={model.bySeverity.error > 0 ? C.red : C.dim}>✖ {model.bySeverity.error}</span>
+            <span fg={C.faint}>{"  "}</span>
+            <span fg={model.bySeverity.warning > 0 ? C.yellow : C.dim}>
+              ▲ {model.bySeverity.warning}
+            </span>
+            <span fg={C.faint}>{"  "}</span>
+            <span fg={model.bySeverity.info > 0 ? C.cyan : C.dim}>● {model.bySeverity.info}</span>
+          </SectionTitle>
+          {model.findings.length === 0 ? (
+            <box height={1} paddingLeft={1}>
+              <text wrapMode="none" truncate fg={C.green}>✓ No findings — configuration looks healthy</text>
             </box>
-            <box height={1}>
-              <text wrapMode="none" truncate fg={C.text}>
-                <span fg={C.yellow}>▲ warnings</span>
-                <span fg={C.yellow}> {bar(model.bySeverity.warning, maxSeverity, barWidth)}</span>
-                <span fg={C.text}> {model.bySeverity.warning}</span>
-              </text>
-            </box>
-            <box height={1}>
-              <text wrapMode="none" truncate fg={C.text}>
-                <span fg={C.cyan}>● infos   </span>
-                <span fg={C.cyan}>{bar(model.bySeverity.info, maxSeverity, barWidth)}</span>
-                <span fg={C.text}> {model.bySeverity.info}</span>
-              </text>
-            </box>
-          </OverviewSection>
-          <box height={1} />
-          <OverviewSection colors={C} title="Top rules">
-            {model.topRules.length === 0 ? (
-              <text fg={C.faint}>none</text>
-            ) : (
-              model.topRules.map((rule) => (
-                <box key={rule.label} height={1}>
-                  <text wrapMode="none" truncate fg={C.text}>
-                    <span fg={rule.severity ? (rule.severity === "error" ? C.red : rule.severity === "warning" ? C.yellow : C.cyan) : C.cyan}>
-                      {(rule.severity === "error" ? "✖ " : rule.severity === "warning" ? "▲ " : "● ") + truncate(rule.label, 18).padEnd(19)}
-                    </span>
-                    <span fg={C.blue}>{bar(rule.count, maxRule, barWidth)}</span>
-                    <span fg={C.dim}> {rule.count}</span>
-                  </text>
-                </box>
-              ))
-            )}
-          </OverviewSection>
-        </box>
-        <box flexDirection="column" width={columnWidth}>
-          <OverviewSection colors={C} title="Files with findings">
-            {model.topFiles.length === 0 ? (
-              <text fg={C.faint}>none</text>
-            ) : (
-              model.topFiles.map((file) => (
-                <box key={file.label} height={1}>
-                  <text wrapMode="none" truncate fg={C.text}>
-                    <span fg={C.text}>{truncate(file.label, 20).padEnd(21)}</span>
-                    <span fg={C.green}>{bar(file.count, maxFile, barWidth)}</span>
-                    <span fg={C.dim}> {file.count}</span>
-                  </text>
-                </box>
-              ))
-            )}
-          </OverviewSection>
-          <box height={1} />
-          <OverviewSection colors={C} title="Source coverage">
-            {model.coverage.map((item) => (
-              <box key={item.source} height={1}>
+          ) : (
+            model.findings.slice(0, findingsBudget).map((finding, index) => (
+              <box key={`${finding.rule}:${finding.location}:${index}`} height={1} paddingLeft={1}>
                 <text wrapMode="none" truncate fg={C.text}>
-                  <span fg={C.dim}>{item.source.padEnd(11)}</span>
-                  <span fg={C.cyan}>{bar(item.present, maxCoverage, barWidth)}</span>
-                  <span fg={C.dim}> {item.present}/{item.total}</span>
+                  <span fg={sevColor(finding.severity)}>{sevIcon(finding.severity)} </span>
+                  <span fg={C.blue}>{padEnd(truncate(finding.rule, ruleWidth - 1), ruleWidth)} </span>
+                  <span fg={C.text}>{padEnd(truncate(finding.variable ?? "—", varWidth - 1), varWidth)} </span>
+                  <span fg={C.dim}>{finding.location}</span>
                 </text>
               </box>
-            ))}
-          </OverviewSection>
+            ))
+          )}
+          {findingsMore ? (
+            <box height={1} paddingLeft={1}>
+              <text fg={C.faint}>
+                … {model.findings.length - findingsBudget} more · press 2 for all findings
+              </text>
+            </box>
+          ) : null}
+
+          <box height={1} />
+          <SectionTitle colors={C} label={`Rules (${model.rules.length})`} />
+          {rulesBudget > 0 && model.rules.length > 0 ? (
+            model.rules.slice(0, rulesBudget).map((rule) => (
+              <box key={rule.label} height={1} paddingLeft={1}>
+                <text wrapMode="none" truncate fg={C.text}>
+                  <span fg={rule.severity ? sevColor(rule.severity) : C.cyan}>
+                    {sevIcon(rule.severity ?? "info")}{" "}
+                  </span>
+                  <span fg={rule.count > 0 ? C.text : C.dim}>
+                    {padEnd(truncate(rule.label, ruleWidth - 1), ruleWidth)}{" "}
+                  </span>
+                  <span fg={rule.count > 0 ? C.blue : C.faint}>
+                    {bar(rule.count, maxRuleCount, ruleBarWidth)}{" "}
+                  </span>
+                  <span fg={rule.count > 0 ? C.yellow : C.faint}>
+                    {String(rule.count).padStart(2)}
+                  </span>
+                </text>
+              </box>
+            ))
+          ) : model.rules.length === 0 ? (
+            <box height={1} paddingLeft={1}>
+              <text fg={C.faint}>none</text>
+            </box>
+          ) : null}
+          {rulesMore ? (
+            <box height={1} paddingLeft={1}>
+              <text fg={C.faint}>
+                … {model.rules.length - rulesBudget} more · press 5 for all rules
+              </text>
+            </box>
+          ) : null}
+
+          {showSeverity ? (
+            <>
+              <box height={1} />
+              <SectionTitle colors={C} label="Severity" />
+              <box height={1} paddingLeft={1}>
+                <text wrapMode="none" truncate fg={C.text}>
+                  <span fg={C.red}>{"✖ errors   "}</span>
+                  <span fg={C.red}>{bar(model.bySeverity.error, maxSeverity, severityBarWidth)}</span>
+                  <span fg={C.text}> {model.bySeverity.error}</span>
+                </text>
+              </box>
+              <box height={1} paddingLeft={1}>
+                <text wrapMode="none" truncate fg={C.text}>
+                  <span fg={C.yellow}>{"▲ warnings "}</span>
+                  <span fg={C.yellow}>{bar(model.bySeverity.warning, maxSeverity, severityBarWidth)}</span>
+                  <span fg={C.text}> {model.bySeverity.warning}</span>
+                </text>
+              </box>
+              <box height={1} paddingLeft={1}>
+                <text wrapMode="none" truncate fg={C.text}>
+                  <span fg={C.cyan}>{"● infos    "}</span>
+                  <span fg={C.cyan}>{bar(model.bySeverity.info, maxSeverity, severityBarWidth)}</span>
+                  <span fg={C.text}> {model.bySeverity.info}</span>
+                </text>
+              </box>
+            </>
+          ) : null}
+        </box>
+
+        {/* Right column: files and source coverage */}
+        <box width={3} />
+        <box
+          flexGrow={1}
+          flexDirection="column"
+          border={["left"]}
+          borderColor={C.border}
+          paddingLeft={2}
+          height={bodyRows}
+        >
+          <SectionTitle colors={C} label={`Files (${model.files.length})`} />
+          {model.files.length === 0 ? (
+            <box height={1} paddingLeft={1}>
+              <text fg={C.faint}>none</text>
+            </box>
+          ) : (
+            model.files.slice(0, filesBudget).map((file, index) => (
+              <box key={`${file.label}:${index}`} height={1} paddingLeft={1}>
+                <text wrapMode="none" truncate fg={C.text}>
+                  <span fg={file.count > 0 ? C.text : C.dim}>
+                    {padEnd(truncate(file.label, filePathWidth - 1), filePathWidth)}{" "}
+                  </span>
+                  <span fg={file.count > 0 ? C.green : C.faint}>
+                    {bar(file.count, maxFileCount, fileBarWidth)}{" "}
+                  </span>
+                  <span fg={file.count > 0 ? C.dim : C.faint}>{String(file.count).padStart(2)}</span>
+                </text>
+              </box>
+            ))
+          )}
+          {filesMore ? (
+            <box height={1} paddingLeft={1}>
+              <text fg={C.faint}>… {model.files.length - filesBudget} more · press 3 for all files</text>
+            </box>
+          ) : null}
+
+          <box height={1} />
+          <SectionTitle colors={C} label="Source coverage" />
+          {coverageBudget > 0 ? (
+            model.coverage.slice(0, coverageBudget).map((item) => (
+              <box key={item.source} height={1} paddingLeft={1}>
+                <text wrapMode="none" truncate fg={C.text}>
+                  <span fg={C.dim}>{padEnd(item.source, 11)}</span>
+                  <span fg={C.cyan}>{bar(item.present, maxCoverage, coverageBarWidth)}{" "}</span>
+                  <span fg={C.dim}>
+                    {item.present}/{item.total}
+                  </span>
+                </text>
+              </box>
+            ))
+          ) : null}
+          {coverageMore ? (
+            <box height={1} paddingLeft={1}>
+              <text fg={C.faint}>… {model.coverage.length - coverageBudget} more sources</text>
+            </box>
+          ) : null}
         </box>
       </box>
-      <box flexGrow={1} />
+
       <box height={1}>
         <text wrapMode="none" truncate fg={C.faint}>
-          Tab switches views · Enter opens findings · : or Ctrl+P for commands
+          Tab switches views · 1–5 jump directly · : or Ctrl+P for commands
         </text>
       </box>
     </box>
