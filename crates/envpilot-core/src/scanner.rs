@@ -1,0 +1,493 @@
+//! Project discovery: dotenv/Compose/CI files, source files and the git view, plus an
+//! on-disk cache for per-file environment reads keyed by mtime and size.
+
+use crate::ci;
+use crate::code::{CodeRead, CodeScan, may_read_env, scan_file};
+use crate::compose;
+use crate::dotenv::{self, DotenvFile};
+use crate::model::ReadRef;
+use crate::sources::SourceError;
+use ignore::WalkBuilder;
+use oxc_span::SourceType;
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+const CACHE_VERSION: u32 = 1;
+
+const SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    "dist",
+    "build",
+    "out",
+    "coverage",
+    "target",
+    "vendor",
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".venv",
+    "venv",
+    "__pycache__",
+];
+
+const CODE_EXTENSIONS: &[&str] = &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
+
+#[derive(Debug, Clone, Default)]
+pub struct GitInfo {
+    pub is_repo: bool,
+    /// Files tracked by git or untracked-but-not-ignored (i.e. would be committed).
+    pub committable: HashSet<String>,
+    pub tracked: HashSet<String>,
+}
+
+impl GitInfo {
+    pub fn discover(root: &Path) -> GitInfo {
+        let mut info = GitInfo::default();
+        let Ok(tracked_out) = std::process::Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["ls-files", "-z"])
+            .output()
+        else {
+            return info;
+        };
+        if !tracked_out.status.success() {
+            return info;
+        }
+        info.is_repo = true;
+        for part in tracked_out.stdout.split(|b| *b == 0) {
+            if !part.is_empty() {
+                let s = String::from_utf8_lossy(part).to_string();
+                info.tracked.insert(s.clone());
+                info.committable.insert(s);
+            }
+        }
+        if let Ok(others) = std::process::Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["ls-files", "-z", "--others", "--exclude-standard"])
+            .output()
+        {
+            if others.status.success() {
+                for part in others.stdout.split(|b| *b == 0) {
+                    if !part.is_empty() {
+                        info.committable
+                            .insert(String::from_utf8_lossy(part).to_string());
+                    }
+                }
+            }
+        }
+        info
+    }
+
+    /// Whether a relative path would be committed. Falls back to `.gitignore` matching
+    /// when the project is not a git repository.
+    pub fn is_committable(&self, root: &Path, rel: &str) -> bool {
+        if self.is_repo {
+            return self.committable.contains(rel);
+        }
+        let mut builder = ignore::gitignore::GitignoreBuilder::new(root);
+        let _ = builder.add(root.join(".gitignore"));
+        match builder.build() {
+            Ok(gi) => !gi.matched_path_or_any_parents(rel, false).is_ignore(),
+            Err(_) => true,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DotenvSource {
+    pub rel: String,
+    pub content: String,
+    pub role: &'static str,
+    pub parsed: DotenvFile,
+}
+
+#[derive(Debug, Clone)]
+pub struct YamlSource {
+    pub rel: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ConfigSources {
+    pub dotenv: Vec<DotenvSource>,
+    pub example_path: Option<String>,
+    pub local_paths: Vec<String>,
+    pub compose: Vec<YamlSource>,
+    pub github: Vec<YamlSource>,
+    pub gitlab: Vec<YamlSource>,
+}
+
+fn dotenv_role(name: &str) -> Option<&'static str> {
+    if !(name == ".env" || name.starts_with(".env.")) {
+        return None;
+    }
+    let lower = name.to_ascii_lowercase();
+    if lower == ".env.example"
+        || lower.ends_with(".example")
+        || lower.ends_with(".sample")
+        || lower.ends_with(".template")
+        || lower.ends_with(".dist")
+    {
+        Some("example")
+    } else {
+        Some("local")
+    }
+}
+
+pub fn is_compose_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let yaml = lower.ends_with(".yml") || lower.ends_with(".yaml");
+    if !yaml {
+        return false;
+    }
+    matches!(
+        lower.as_str(),
+        "compose.yaml" | "compose.yml" | "docker-compose.yaml" | "docker-compose.yml"
+    ) || lower.starts_with("compose.") && lower.contains("override")
+        || lower.starts_with("docker-compose.") && lower.contains("override")
+}
+
+fn read_text(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
+pub fn discover_config_sources(root: &Path) -> ConfigSources {
+    let mut out = ConfigSources::default();
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return out;
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    names.sort();
+
+    for name in &names {
+        if let Some(role) = dotenv_role(name) {
+            if let Some(content) = read_text(&root.join(name)) {
+                let parsed = dotenv::parse(&content);
+                if role == "example" && out.example_path.is_none() {
+                    out.example_path = Some(name.clone());
+                }
+                if role == "local" {
+                    out.local_paths.push(name.clone());
+                }
+                out.dotenv.push(DotenvSource {
+                    rel: name.clone(),
+                    content,
+                    role,
+                    parsed,
+                });
+            }
+        } else if is_compose_file(name) {
+            if let Some(content) = read_text(&root.join(name)) {
+                out.compose.push(YamlSource {
+                    rel: name.clone(),
+                    content,
+                });
+            }
+        }
+    }
+
+    let workflows = root.join(".github").join("workflows");
+    if let Ok(entries) = std::fs::read_dir(&workflows) {
+        let mut wf: Vec<String> = entries
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_file())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| n.ends_with(".yml") || n.ends_with(".yaml"))
+            .collect();
+        wf.sort();
+        for name in wf {
+            if let Some(content) = read_text(&workflows.join(&name)) {
+                out.github.push(YamlSource {
+                    rel: format!(".github/workflows/{name}"),
+                    content,
+                });
+            }
+        }
+    }
+    for name in [".gitlab-ci.yml", ".gitlab-ci.yaml"] {
+        let path = root.join(name);
+        if path.is_file() {
+            if let Some(content) = read_text(&path) {
+                out.gitlab.push(YamlSource {
+                    rel: name.to_string(),
+                    content,
+                });
+            }
+        }
+    }
+    out
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ComposeAll {
+    pub decls: Vec<crate::sources::RawDecl>,
+    pub interpolations: Vec<crate::sources::Interp>,
+    pub errors: Vec<SourceError>,
+}
+
+pub fn scan_compose_sources(sources: &[YamlSource]) -> ComposeAll {
+    let mut all = ComposeAll::default();
+    for src in sources {
+        let scan = compose::scan(&src.rel, &src.content);
+        all.decls.extend(scan.decls);
+        all.interpolations.extend(scan.interpolations);
+        all.errors.extend(scan.errors);
+    }
+    all
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CiAll {
+    pub decls: Vec<crate::sources::RawDecl>,
+    pub usages: BTreeSet<String>,
+    pub errors: Vec<SourceError>,
+    pub has_github: bool,
+    pub has_gitlab: bool,
+}
+
+pub fn scan_ci_sources(sources: &ConfigSources) -> CiAll {
+    let mut all = CiAll {
+        has_github: !sources.github.is_empty(),
+        has_gitlab: !sources.gitlab.is_empty(),
+        ..Default::default()
+    };
+    for src in &sources.github {
+        let scan = ci::scan_github(&src.rel, &src.content);
+        all.decls.extend(scan.decls);
+        all.usages.extend(scan.usages);
+        all.errors.extend(scan.errors);
+    }
+    for src in &sources.gitlab {
+        let scan = ci::scan_gitlab(&src.rel, &src.content);
+        all.decls.extend(scan.decls);
+        all.usages.extend(scan.usages);
+        all.errors.extend(scan.errors);
+    }
+    all
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CacheEntry {
+    mtime_ns: u128,
+    size: u64,
+    reads: Vec<CodeRead>,
+    dynamic: Vec<ReadRef>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CacheFile {
+    version: u32,
+    entries: BTreeMap<String, CacheEntry>,
+}
+
+fn cache_path(root: &Path) -> PathBuf {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir);
+    let key = blake3::hash(root.to_string_lossy().as_bytes())
+        .to_hex()
+        .to_string();
+    base.join("envpilot")
+        .join(&key[..16])
+        .join("code-cache.json")
+}
+
+fn load_cache(root: &Path) -> BTreeMap<String, CacheEntry> {
+    let path = cache_path(root);
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return BTreeMap::new();
+    };
+    match serde_json::from_str::<CacheFile>(&text) {
+        Ok(file) if file.version == CACHE_VERSION => file.entries,
+        _ => BTreeMap::new(),
+    }
+}
+
+fn save_cache(root: &Path, entries: &BTreeMap<String, CacheEntry>) {
+    let path = cache_path(root);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let file = CacheFile {
+        version: CACHE_VERSION,
+        entries: entries.clone(),
+    };
+    if let Ok(text) = serde_json::to_string(&file) {
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+}
+
+fn is_code_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| CODE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+fn collect_code_files(root: &Path, exclude: &[String]) -> Vec<(String, PathBuf)> {
+    let mut builder = WalkBuilder::new(root);
+    builder
+        .hidden(true)
+        .parents(false)
+        .git_ignore(true)
+        .git_global(false)
+        .git_exclude(true)
+        .require_git(false)
+        .follow_links(false);
+    let skip: Vec<String> = SKIP_DIRS.iter().map(|s| s.to_string()).collect();
+    builder.filter_entry(move |entry| {
+        if entry.depth() == 0 {
+            return true;
+        }
+        if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            let name = entry.file_name().to_string_lossy();
+            if skip.iter().any(|s| s == name.as_ref()) {
+                return false;
+            }
+        }
+        true
+    });
+
+    let mut files = Vec::new();
+    for entry in builder.build().flatten() {
+        if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+            continue;
+        }
+        let path = entry.path();
+        if !is_code_file(path) {
+            continue;
+        }
+        let Ok(rel) = path.strip_prefix(root) else {
+            continue;
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if exclude.iter().any(|prefix| {
+            let p = prefix.trim_end_matches('/');
+            rel == p || rel.starts_with(&format!("{p}/"))
+        }) {
+            continue;
+        }
+        files.push((rel, path.to_path_buf()));
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files
+}
+
+fn mtime_ns(meta: &std::fs::Metadata) -> u128 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+/// Scans JS/TS sources for environment reads, reusing cached results when file
+/// metadata is unchanged. Results are sorted and deterministic.
+pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
+    let files = collect_code_files(root, exclude);
+    let cache = load_cache(root);
+    let cache_ref = &cache;
+
+    let processed: Vec<Option<(String, CacheEntry)>> = files
+        .par_iter()
+        .map(|(rel, path)| {
+            let meta = std::fs::metadata(path).ok()?;
+            let mtime = mtime_ns(&meta);
+            let size = meta.len();
+            if let Some(entry) = cache_ref.get(rel) {
+                if entry.mtime_ns == mtime && entry.size == size {
+                    return Some((rel.clone(), entry.clone()));
+                }
+            }
+            let content = read_text(path)?;
+            let (reads, dynamic) = if may_read_env(&content) {
+                let source_type = SourceType::from_path(path).unwrap_or_else(|_| SourceType::tsx());
+                let scan = scan_file(rel, &content, source_type);
+                (scan.reads, scan.dynamic)
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            Some((
+                rel.clone(),
+                CacheEntry {
+                    mtime_ns: mtime,
+                    size,
+                    reads,
+                    dynamic,
+                },
+            ))
+        })
+        .collect();
+
+    let mut new_cache: BTreeMap<String, CacheEntry> = BTreeMap::new();
+    let mut all = CodeScan::default();
+    for item in processed.into_iter().flatten() {
+        let (rel, entry) = item;
+        all.reads.extend(entry.reads.iter().cloned());
+        all.dynamic.extend(entry.dynamic.iter().cloned());
+        new_cache.insert(rel, entry);
+    }
+    let changed = new_cache.len() != cache_ref.len()
+        || new_cache
+            .iter()
+            .any(|(rel, entry)| match cache_ref.get(rel) {
+                Some(old) => old.mtime_ns != entry.mtime_ns || old.size != entry.size,
+                None => true,
+            });
+    if changed {
+        save_cache(root, &new_cache);
+    }
+
+    all.reads.sort_by(|a, b| {
+        a.file
+            .cmp(&b.file)
+            .then(a.line.cmp(&b.line))
+            .then(a.column.cmp(&b.column))
+            .then(a.name.cmp(&b.name))
+    });
+    all.dynamic.sort_by(|a, b| {
+        a.file
+            .cmp(&b.file)
+            .then(a.line.cmp(&b.line))
+            .then(a.column.cmp(&b.column))
+    });
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dotenv_roles() {
+        assert_eq!(dotenv_role(".env"), Some("local"));
+        assert_eq!(dotenv_role(".env.local"), Some("local"));
+        assert_eq!(dotenv_role(".env.production"), Some("local"));
+        assert_eq!(dotenv_role(".env.example"), Some("example"));
+        assert_eq!(dotenv_role(".env.sample"), Some("example"));
+        assert_eq!(dotenv_role(".environment"), None);
+        assert_eq!(dotenv_role("environment"), None);
+    }
+
+    #[test]
+    fn compose_file_names() {
+        assert!(is_compose_file("compose.yaml"));
+        assert!(is_compose_file("docker-compose.yml"));
+        assert!(is_compose_file("docker-compose.override.yml"));
+        assert!(!is_compose_file("compose.txt"));
+        assert!(!is_compose_file("my-compose.yml"));
+    }
+}
