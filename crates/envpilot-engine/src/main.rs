@@ -2,6 +2,7 @@
 //! either as one-shot JSON (`analyze`) or over an NDJSON JSON-RPC session (`serve`).
 
 use envpilot_core::analyze_project;
+use envpilot_core::envfiles::{diff_env_files, sync_env_files};
 use envpilot_core::fix::apply_fixes;
 use envpilot_core::model::PROTOCOL_VERSION;
 use envpilot_core::rules::all_rules;
@@ -156,6 +157,36 @@ impl Server {
                 Ok(json!({ "outcome": outcome_value, "result": result_value }))
             }
             "rules.list" => Ok(json!({ "rules": all_rules() })),
+            "env.diff" => {
+                let left = params
+                    .get("left")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| (-32000, "env.diff requires `left`".to_string()))?;
+                let right = params
+                    .get("right")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| (-32000, "env.diff requires `right`".to_string()))?;
+                let result =
+                    diff_env_files(Path::new(left), Path::new(right)).map_err(|e| (-32000, e))?;
+                serde_json::to_value(result).map_err(|e| (-32000, e.to_string()))
+            }
+            "env.sync" => {
+                let source = params
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| (-32000, "env.sync requires `source`".to_string()))?;
+                let target = params
+                    .get("target")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| (-32000, "env.sync requires `target`".to_string()))?;
+                let write = params
+                    .get("write")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let result = sync_env_files(Path::new(source), Path::new(target), write)
+                    .map_err(|e| (-32000, e))?;
+                serde_json::to_value(result).map_err(|e| (-32000, e.to_string()))
+            }
             "rule.ignore" => {
                 let root = root_from_params(params);
                 if !root.is_dir() {

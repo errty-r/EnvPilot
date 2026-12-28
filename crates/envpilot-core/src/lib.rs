@@ -4,6 +4,7 @@ pub mod compose;
 pub mod config;
 pub mod dockerfile;
 pub mod dotenv;
+pub mod envfiles;
 pub mod fix;
 pub mod languages;
 pub mod model;

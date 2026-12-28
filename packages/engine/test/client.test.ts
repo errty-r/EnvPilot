@@ -107,6 +107,30 @@ describe("engine binary", () => {
     }
   });
 
+  test("diffs and syncs dotenv files via RPC", async () => {
+    const temp = copyFixture();
+    const client = new EngineClient();
+    try {
+      await client.initialize();
+      const diff = await client.diffEnv(join(temp, ".env.example"), join(temp, ".env.local"));
+      expect(diff.entries.some((entry) => entry.key === "PORT" && entry.status === "changed")).toBe(
+        true,
+      );
+      expect(
+        diff.entries.some((entry) => entry.key === "NODE_ENV" && entry.status === "onlyLeft"),
+      ).toBe(true);
+      const preview = await client.syncEnv(
+        join(temp, ".env.example"),
+        join(temp, ".env.local"),
+        false,
+      );
+      expect(preview.keys).toEqual(["NODE_ENV"]);
+      expect(preview.written).toBe(false);
+    } finally {
+      client.close();
+    }
+  });
+
   test("ignores a rule for a variable and refreshes the analysis", async () => {
     const temp = copyFixture();
     writeFileSync(join(temp, "envpilot.toml"), "# keep this comment\nrequired = []\n");

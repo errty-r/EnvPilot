@@ -58,6 +58,15 @@ bun run compile                        # cargo release engine + AOT Bun binaries
 bun run build                          # alias for `bun run compile`
 bun run build:ts                       # AOT-compile TS binaries only (reuse release engine)
 bun run packages/cli/src/index.ts check fixtures/basic --no-color   # run CLI from source
+bun run packages/cli/src/index.ts check . --changed-only            # report findings in changed/untracked files
+bun run packages/cli/src/index.ts check . --baseline .envpilot-baseline.json
+bun run packages/cli/src/index.ts check . --baseline .envpilot-baseline.json --update-baseline
+bun run packages/cli/src/index.ts diff .env.example .env.local
+bun run packages/cli/src/index.ts sync . [--from .env.example] [--to .env.local] [--write]
+bun run packages/cli/src/index.ts rules [--category security] [--json]
+bun run packages/cli/src/index.ts explain missing-local [--json]
+bun run packages/cli/src/index.ts config validate [path]
+bun run packages/cli/src/index.ts init . --hook                      # add a git pre-commit hook
 bun run packages/tui/src/index.tsx fixtures/basic                   # run TUI from source (needs a TTY)
 ```
 
@@ -118,10 +127,20 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `Ctx::push`, which applies `ignore` and `severity` overrides from config.
 - Fixes are generated in `src/fix.rs` from finding rules and attached via `fix_id`.
 - Engine (`src/main.rs`) exposes NDJSON JSON-RPC: `initialize`, `analyze`,
-  `fix.apply`, `rules.list`, `rule.ignore`, `watch.start`, `watch.stop`, `shutdown`;
-  watcher pushes `analysis.updated` notifications. `rules.list` serves
-  `src/rules.rs` (TUI rule help via the command palette); `rule.ignore` uses
-  `src/suppress.rs`.
+  `fix.apply`, `rules.list`, `rule.ignore`, `env.diff`, `env.sync`, `watch.start`,
+  `watch.stop`, `shutdown`; watcher pushes `analysis.updated` notifications.
+  `rules.list` serves `src/rules.rs` (TUI rule help, `envpilot rules`/`explain`);
+  `rule.ignore` uses `src/suppress.rs`; `env.diff`/`env.sync` use
+  `src/envfiles.rs` (secret-looking values are masked in diff results, and sync
+  never copies values into an example file; writes are atomic with a cache backup).
+- CLI workflow helpers: `check --changed-only [--base <ref>]` filters findings to
+  files changed since `<ref>` plus untracked files (fileless project-level findings
+  stay visible); `--baseline <file>`/`--update-baseline` stores line-independent
+  `{version:1, findings:[...]}` fingerprints and suppresses matching counts.
+  `init --hook [--force]` installs `.git/hooks/pre-commit` running
+  `envpilot check --changed-only --fail-on warning .`; `config validate` reports
+  `config-error` findings from the engine; `sync` previews by default and appends
+  only missing keys with `--write`.
 - Code scanning (`src/code.rs`) parses JS/TS with `oxc` only files whose content
   contains an env marker (cheap prefilter). Python, Go, Rust and C# are scanned by
   focused regex scanners in `src/languages.rs` (`os.environ`/`os.getenv`,

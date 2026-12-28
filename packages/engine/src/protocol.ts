@@ -150,3 +150,29 @@ export interface IgnoreResult {
   added: boolean;
   result: AnalysisResult;
 }
+
+export interface EnvDiffEntry {
+  key: string;
+  status: "onlyLeft" | "onlyRight" | "changed";
+  leftValue?: string;
+  rightValue?: string;
+  leftLine?: number;
+  rightLine?: number;
+  masked: boolean;
+}
+
+export interface EnvDiffResult {
+  left: string;
+  right: string;
+  entries: EnvDiffEntry[];
+  leftErrors: string[];
+  rightErrors: string[];
+}
+
+export interface EnvSyncResult {
+  source: string;
+  target: string;
+  keys: string[];
+  written: boolean;
+  backupDir?: string;
+}

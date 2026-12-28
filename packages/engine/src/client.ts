@@ -2,6 +2,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface, type Interface } from "node:readline";
 import type {
   AnalysisResult,
+  EnvDiffResult,
+  EnvSyncResult,
   FixApplyResult,
   IgnoreResult,
   InitializeResult,
@@ -95,6 +97,14 @@ export class EngineClient {
       rule,
       ...(variable ? { variable } : {}),
     });
+  }
+
+  diffEnv(left: string, right: string): Promise<EnvDiffResult> {
+    return this.request<EnvDiffResult>("env.diff", { left, right });
+  }
+
+  syncEnv(source: string, target: string, write = false): Promise<EnvSyncResult> {
+    return this.request<EnvSyncResult>("env.sync", { source, target, write });
   }
 
   startWatch(root: string): Promise<{ watching: boolean; root: string }> {
@@ -216,6 +226,43 @@ export async function applyFixesOnce(
   try {
     await client.initialize();
     return await client.applyFixes(root, ids, backup);
+  } finally {
+    client.close();
+  }
+}
+
+/** One-shot rule catalog helper for CLI commands. */
+export async function rulesOnce(): Promise<RuleInfo[]> {
+  const client = new EngineClient();
+  try {
+    await client.initialize();
+    return await client.rules();
+  } finally {
+    client.close();
+  }
+}
+
+/** One-shot dotenv diff helper. */
+export async function diffEnvOnce(left: string, right: string): Promise<EnvDiffResult> {
+  const client = new EngineClient();
+  try {
+    await client.initialize();
+    return await client.diffEnv(left, right);
+  } finally {
+    client.close();
+  }
+}
+
+/** One-shot dotenv sync helper. */
+export async function syncEnvOnce(
+  source: string,
+  target: string,
+  write = false,
+): Promise<EnvSyncResult> {
+  const client = new EngineClient();
+  try {
+    await client.initialize();
+    return await client.syncEnv(source, target, write);
   } finally {
     client.close();
   }

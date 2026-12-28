@@ -173,6 +173,44 @@
         "gitTracked": { "type": ["boolean", "null"] }
       },
       "additionalProperties": false
+    },
+    "EnvDiffEntry": {
+      "type": "object",
+      "required": ["key", "status", "masked"],
+      "properties": {
+        "key": { "type": "string" },
+        "status": { "enum": ["onlyLeft", "onlyRight", "changed"] },
+        "leftValue": { "type": "string" },
+        "rightValue": { "type": "string" },
+        "leftLine": { "type": "integer", "minimum": 1 },
+        "rightLine": { "type": "integer", "minimum": 1 },
+        "masked": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "EnvDiffResult": {
+      "type": "object",
+      "required": ["left", "right", "entries", "leftErrors", "rightErrors"],
+      "properties": {
+        "left": { "type": "string" },
+        "right": { "type": "string" },
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/EnvDiffEntry" } },
+        "leftErrors": { "type": "array", "items": { "type": "string" } },
+        "rightErrors": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
+    "EnvSyncResult": {
+      "type": "object",
+      "required": ["source", "target", "keys", "written"],
+      "properties": {
+        "source": { "type": "string" },
+        "target": { "type": "string" },
+        "keys": { "type": "array", "items": { "type": "string" } },
+        "written": { "type": "boolean" },
+        "backupDir": { "type": "string" }
+      },
+      "additionalProperties": false
     }
   }
 }

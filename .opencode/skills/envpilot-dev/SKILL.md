@@ -28,6 +28,14 @@ Run the tools from source:
 ```sh
 bun run packages/cli/src/index.ts check fixtures/basic --no-color
 bun run packages/cli/src/index.ts check fixtures/basic --format json --fail-on never
+bun run packages/cli/src/index.ts check . --changed-only        # git diff + untracked findings
+bun run packages/cli/src/index.ts check . --baseline .envpilot-baseline.json --update-baseline
+bun run packages/cli/src/index.ts diff .env.example .env.local  # secrets masked
+bun run packages/cli/src/index.ts sync . --write                # append missing keys
+bun run packages/cli/src/index.ts rules --category security
+bun run packages/cli/src/index.ts explain missing-local
+bun run packages/cli/src/index.ts config validate .
+bun run packages/cli/src/index.ts init . --hook                 # pre-commit hook
 bun run packages/cli/src/index.ts fix fixtures/basic            # dry-run preview
 bun run packages/tui/src/index.tsx fixtures/basic               # interactive TTY only
 bun run packages/cli/src/index.ts themes --json                 # list UI themes

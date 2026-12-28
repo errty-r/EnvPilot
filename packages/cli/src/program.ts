@@ -3,8 +3,12 @@ import { resolve } from "node:path";
 import { launchTui } from "./lib/tui-launch";
 import { registerCheckCommand } from "./commands/check";
 import { registerConfigCommand } from "./commands/config";
+import { registerDiffCommand } from "./commands/diff";
+import { registerExplainCommand } from "./commands/explain";
 import { registerFixCommand } from "./commands/fix";
 import { registerInitCommand } from "./commands/init";
+import { registerRulesCommand } from "./commands/rules";
+import { registerSyncCommand } from "./commands/sync";
 import { registerThemesCommand } from "./commands/themes";
 import { registerTuiCommand } from "./commands/tui";
 import pkg from "../package.json";
@@ -18,6 +22,10 @@ export function createProgram(): Command {
 
   registerCheckCommand(program);
   registerFixCommand(program);
+  registerDiffCommand(program);
+  registerSyncCommand(program);
+  registerRulesCommand(program);
+  registerExplainCommand(program);
   registerInitCommand(program);
   registerTuiCommand(program);
   registerConfigCommand(program);
