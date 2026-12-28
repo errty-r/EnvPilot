@@ -25,6 +25,8 @@ jobs:
         run: cargo build -p envpilot-engine
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
+      - name: Check version consistency
+        run: bun run version:check
       - name: Format check
         run: bun run format:check
       - name: Lint
@@ -52,3 +54,4 @@ jobs:
         run: |
           ./dist/envpilot check fixtures/basic --fail-on never --no-color > /dev/null
           ./dist/envpilot check fixtures/basic --format sarif --fail-on never > /dev/null
+          ./dist/envpilot completions bash > /dev/null

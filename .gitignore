@@ -4,6 +4,7 @@ node_modules/
 # build output
 dist/
 target/
+release/
 *.tsbuildinfo
 
 # local environment files (fixtures keep their .env.example)

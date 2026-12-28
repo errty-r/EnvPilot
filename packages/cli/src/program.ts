@@ -2,6 +2,7 @@ import { Command } from "commander";
 import { resolve } from "node:path";
 import { launchTui } from "./lib/tui-launch";
 import { registerCheckCommand } from "./commands/check";
+import { registerCompletionsCommand } from "./commands/completions";
 import { registerConfigCommand } from "./commands/config";
 import { registerDiffCommand } from "./commands/diff";
 import { registerExplainCommand } from "./commands/explain";
@@ -30,6 +31,7 @@ export function createProgram(): Command {
   registerTuiCommand(program);
   registerConfigCommand(program);
   registerThemesCommand(program);
+  registerCompletionsCommand(program);
 
   program.action(() => {
     if (process.stdout.isTTY && !process.env.CI) {

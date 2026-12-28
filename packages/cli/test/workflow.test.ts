@@ -239,6 +239,30 @@ describe("diff, sync and rule documentation", () => {
   });
 });
 
+describe("shell completions", () => {
+  test("completions prints scripts for bash, zsh and fish", async () => {
+    const bash = await run(["completions", "bash"]);
+    expect(bash.code).toBe(0);
+    expect(bash.stdout).toContain("_envpilot()");
+    expect(bash.stdout).toContain("complete -F _envpilot envpilot");
+    expect(bash.stdout).toContain("--changed-only");
+
+    const zsh = await run(["completions", "zsh"]);
+    expect(zsh.code).toBe(0);
+    expect(zsh.stdout).toContain("#compdef envpilot");
+    expect(zsh.stdout).toContain("explain:");
+
+    const fish = await run(["completions", "fish"]);
+    expect(fish.code).toBe(0);
+    expect(fish.stdout).toContain("complete -c envpilot");
+    expect(fish.stdout).toContain("__fish_use_subcommand");
+
+    const bad = await run(["completions", "powershell"]);
+    expect(bad.code).toBe(2);
+    expect(bad.stderr).toContain('unknown shell "powershell"');
+  });
+});
+
 describe("config validate and init --hook", () => {
   test("config validate accepts valid config and reports invalid TOML", async () => {
     const valid = await run(["config", "validate", fixture]);

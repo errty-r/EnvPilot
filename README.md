@@ -1,0 +1,340 @@
+# ◆ EnvPilot
+
+**Project configuration linter for `.env` files, CI workflows, Docker Compose and source code.**
+
+[![CI](https://github.com/errty-r/EnvPilot/actions/workflows/ci.yml/badge.svg)](https://github.com/errty-r/EnvPilot/actions/workflows/ci.yml)
+[![Release](https://github.com/errty-r/EnvPilot/actions/workflows/release.yml/badge.svg)](https://github.com/errty-r/EnvPilot/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Bun](https://img.shields.io/badge/Bun-%E2%89%A51.5-000?logo=bun&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-%E2%89%A51.98-orange?logo=rust&logoColor=white)
+
+EnvPilot checks that your environment configuration agrees with itself: every variable
+your code reads is declared in `.env.example`, provided in CI and Compose, present in
+local env files, and typed correctly — and nothing dangerous or unused slips through.
+
+It ships as a Rust analysis engine plus three self-contained Bun executables (no runtime
+required): a CLI, a full-screen TUI dashboard and the engine binary.
+
+---
+
+## Highlights
+
+- **One source of truth, every source checked** — dotenv files, JS/TS (via `oxc`), Python,
+  Go, Rust, C#, Dockerfiles, Docker Compose, GitHub Actions and GitLab CI.
+- **16 focused rules** — missing keys, unused keys, missing CI variables, invalid values,
+  weak/default secrets, public client-side secrets, Compose interpolation, CI debug flags
+  and more.
+- **Reviewable fixes** — automatic edits with previews, atomic writes and backups outside
+  the project; safe vs. review-only fixes.
+- **Single-screen TUI** — dense multi-pane dashboard with live filtering/search, themes,
+  rounded/straight borders and transparent backgrounds.
+- **Built for CI** — `--changed-only`, baselines, SARIF/GitHub/JSON output, exit-code
+  control, pre-commit hook and shell completions.
+- **Env file tooling** — `diff` two dotenv files with secret masking, and `sync` missing
+  keys safely (preview by default).
+
+---
+
+## Preview
+
+```text
+╭─ Filter ────────────────────────────────╮ ╭─ Status · /home/me/app ───────────────╮
+│ Sort: name  Visible: 34                  │ │ ● live ✖ 0 errors ▲ 36 warnings ● 0  │
+╰──────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+
+╭─ ▸ 1: [Variables] · 34 ─────────────────╮ ╭─ 2: [Files] · 4 ──────────────────────╮
+│ VARIABLE         EX LC CI CM CD DF TYPE │ │ .env.example             ██████████ 34 │
+│ ▸ NODE_ENV       ●  ·  ·  ·  ●  · enum  │ │ src/app.module.ts        ██       2   │
+│   PORT           ●  ●  ·  ·  ●  · port  │ │ .github/workflows/ci.yml ░        0   │
+│   JWT_SECRET     ●  ·  ·  ·  ●  · string│ │ Dockerfile               ░        0   │
+│   ...                                    │ ╰───────────────────────────────────────╯
+│                                          │ ╭─ 3: [Source coverage] ────────────────╮
+│                                          │ │ example 33/34   code  2/34            │
+│                                          │ │ local    0/34   ci    0/34            │
+│                                          │ │ compose  0/34   dockerfile 1/34       │
+╰──────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+╭─ 4: [Findings] · 36 ────────────────────╮ ╭─ 5: [Rules] · 16 ─────────────────────╮
+│ ▲ unused-example      JWT_SECRET  :3     │ │ ▲ unused-example       ██████████ 32  │
+│ ▲ unused-example      JWT_ISSUER  :5     │ │ ▲ missing-ci           ██        2   │
+│ ▲ missing-ci          NODE_ENV    :1     │ │ ✖ invalid-format       ░         0   │
+│ ...                                      │ │ ...                                   │
+╰──────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+ ◆ EnvPilot v0.1.0   ↑↓ move  Tab pane  : commands  ? help  q quit   Midnight · rounded · bg on
+```
+
+---
+
+## Installation
+
+### Install script (Linux / macOS)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/errty-r/EnvPilot/main/scripts/install.sh | sh
+```
+
+The script downloads the matching release archive, verifies `SHA256SUMS`, and installs
+`envpilot`, `envpilot-tui` and `envpilot-engine` into `~/.local/bin`.
+
+- Choose another directory: `ENVPILOT_INSTALL_DIR=/usr/local/bin ...`
+- Pin a release: `ENVPILOT_VERSION=v0.1.0 ...`
+
+### Manual download
+
+Grab an archive for your platform from the [Releases](https://github.com/errty-r/EnvPilot/releases)
+page (Linux x86_64, macOS arm64/x86_64, Windows x86_64), unpack it and keep the three
+executables **in the same directory** (the CLI and TUI locate `envpilot-engine` next to
+themselves):
+
+```sh
+tar -xzf envpilot-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
+sudo install -m755 envpilot envpilot-tui envpilot-engine /usr/local/bin/
+```
+
+> The archives also include shell completions under `completions/` (`envpilot.bash`,
+> `_envpilot`, `envpilot.fish`).
+
+### From source
+
+Requirements: **Bun ≥ 1.5** (pinned in `.bun-version`), **Rust ≥ 1.98** (edition 2024), no Node.js.
+
+```sh
+bun install
+bun run compile
+sudo install -m755 dist/envpilot dist/envpilot-tui dist/envpilot-engine /usr/local/bin/
+```
+
+If the binaries are separated from the engine, point to it explicitly with
+`ENVPILOT_ENGINE=/path/to/envpilot-engine`.
+
+---
+
+## Quick start
+
+```sh
+cd your-project
+
+envpilot tui                          # full-screen dashboard (or just `envpilot` in a TTY)
+envpilot check .                      # grouped, colored report
+envpilot check . --format json        # pretty | json | github | sarif
+envpilot check . --fail-on error      # exit 1 only on errors (error | warning | info | never)
+envpilot check . --changed-only       # only findings in changed/untracked files
+envpilot check . --baseline .envpilot-baseline.json --update-baseline
+envpilot check . --baseline .envpilot-baseline.json
+```
+
+Fix, compare and sync configuration:
+
+```sh
+envpilot fix .                        # preview automatic fixes
+envpilot fix . --write                # apply (atomic, with backup)
+envpilot fix . --write --safe         # only fixes marked safe
+
+envpilot diff .env.example .env.local # changed/missing keys, secrets masked
+envpilot sync .                       # preview missing keys (.env.example -> .env.local)
+envpilot sync . --write               # append them (with backup)
+envpilot sync . --from .env.local --to .env.example --write   # values are never copied into example files
+```
+
+Configure and explore:
+
+```sh
+envpilot init .                       # create envpilot.toml
+envpilot init . --hook                # also install a git pre-commit hook
+envpilot config validate .            # validate envpilot.toml
+envpilot config show                  # effective user UI settings
+envpilot rules --category security    # list rules
+envpilot explain missing-local        # rule documentation and config snippet
+envpilot themes                       # list TUI themes
+envpilot completions bash > envpilot.bash   # bash | zsh | fish
+```
+
+---
+
+## CLI reference
+
+| Command | What it does |
+| --- | --- |
+| `envpilot [tui] [path]` | Open the TUI (default command in a TTY; prints help otherwise). |
+| `envpilot check [path]` | Analyze the project. Options: `-f, --format <pretty\|json\|github\|sarif>`, `--fail-on <error\|warning\|info\|never>`, `--changed-only`, `--base <ref>`, `--baseline <file>`, `--update-baseline`, `--no-color`. |
+| `envpilot fix [path]` | Preview/apply automatic fixes: `--write`, `--safe`, `--json`, `--no-color`. |
+| `envpilot diff <left> <right>` | Compare two dotenv files; secret values are masked; exits `1` when they differ. |
+| `envpilot sync [path]` | Preview/append keys missing from the target: `--from <file>` (default `.env.example`), `--to <file>` (default `.env.local`), `--write`, `--json`. |
+| `envpilot rules` | List rules: `--category <category>`, `--json`, `--no-color`. |
+| `envpilot explain <rule>` | Show a rule's description, fix hint and config snippet: `--json`, `--no-color`. |
+| `envpilot init [path]` | Create `envpilot.toml` (`--json` for legacy `envpilot.json`); `--hook [--force]` installs `.git/hooks/pre-commit`. |
+| `envpilot tui [path]` | Open the TUI with `--theme <name>`, `--no-background`, `--border <rounded\|straight>`, `--config <path>`. |
+| `envpilot config path\|init\|show\|validate` | Inspect/create/validate user config or project config. |
+| `envpilot themes` | List available TUI themes (`--json`). |
+| `envpilot completions <bash\|zsh\|fish>` | Print a shell completion script. |
+
+Exit codes: `0` success / nothing to fail, `1` findings at or above `--fail-on`, `2` usage or engine error.
+
+---
+
+## Configuration
+
+### Project config — `envpilot.toml`
+
+All keys are optional; legacy `envpilot.json` is still read when no TOML exists.
+
+```toml
+# Variables that must be set in local env files.
+required = ["DATABASE_URL"]
+
+# Suppress by rule ("unused-example") or rule + variable ("missing-ci:OPTIONAL").
+ignore = ["missing-ci:OPTIONAL"]
+
+# Paths excluded from code scanning, relative to the project root.
+exclude = ["vendor"]
+
+[types]
+PORT = "port"                 # string | int | port | url | bool | email
+API_URL = "url"
+NODE_ENV = { enum = ["development", "test", "production"] }
+
+[severity]
+missing-ci = "info"           # error | warning | info
+unused-example = "error"
+```
+
+Validate it with `envpilot config validate .` — invalid configs are reported as
+`config-error` findings and never crash analysis.
+
+### User config — TUI settings
+
+Path: `$ENVPILOT_CONFIG`, else `$XDG_CONFIG_HOME/envpilot/config.toml`, else
+`~/.config/envpilot/config.toml`.
+
+```toml
+[ui]
+theme = "midnight"            # or "system" or any id from `envpilot themes`
+background = true             # false = transparent terminal background
+border = "rounded"            # rounded | straight
+```
+
+`envpilot config init` creates it, `envpilot config show` prints the effective values,
+and the Settings overlay in the TUI previews changes live (`s` saves).
+
+---
+
+## Rules
+
+| Rule | Default | Category | Checks |
+| --- | --- | --- | --- |
+| `invalid-syntax` | error | syntax | Malformed dotenv lines or Compose/CI YAML. |
+| `config-error` | error | config | Invalid `envpilot.toml` / legacy JSON. |
+| `duplicate-key` | warning | env | The same key defined more than once in a dotenv file. |
+| `missing-example` | warning | env | A variable used in code/Compose is not declared in `.env.example`. |
+| `missing-local` | warning | env | A used variable is declared in `.env.example` but not set locally. |
+| `missing-ci` | warning | ci | A variable read in code is not provided by GitHub Actions. |
+| `missing-required` | error | config | A `required` variable is missing from local env files. |
+| `required-empty` | warning | env | A required/typed variable is empty locally. |
+| `unused-example` | warning | env | A key in `.env.example` is never read in code/CI/Compose. |
+| `invalid-format` | error | types | A value does not match its configured/inferred type. |
+| `compose-unset` | warning | compose | Compose references `${VAR}` with no default and no local value. |
+| `secret-committed` | error | security | A secret-like value sits in a committable file. |
+| `weak-default` | warning | security | A secret has a guessable default (password, postgres, changeme, …). |
+| `prod-debug-in-ci` | warning | ci | CI enables `NODE_ENV=development` or DEBUG/VERBOSE flags. |
+| `public-secret` | error | security | A secret is exposed through a client-side prefix (`VITE_`, `NEXT_PUBLIC_`, …). |
+| `dynamic-access` | info | code | Code uses computed `process.env[...]` access. |
+
+Run `envpilot explain <rule>` for details and `envpilot rules` for the live catalog.
+
+---
+
+## TUI keybindings
+
+| Key | Action |
+| --- | --- |
+| `1`–`5`, `Tab` / `Shift+Tab` | Focus pane: Variables, Files, Source coverage, Findings, Rules. |
+| `↑`/`k`, `↓`/`j`, `Home`/`End` | Move selection in the focused pane. |
+| `Enter` | Open fix confirmation / details (Findings, Variables); filter Findings by file/rule (Files, Rules). |
+| `/` | Search all panes (live while typing; `Enter` applies, `Esc` cancels). |
+| `f` / `o` / `Esc` | Cycle severity filter / sort order / clear all filters. |
+| `Space` / `a` | Select a finding's fix / apply selected or all safe fixes. |
+| `i` | Ignore the selected finding (`rule:VAR`) or rule. |
+| `e` | Open the selected file and line in `$EDITOR`. |
+| `:` or `Ctrl+P` | Command palette (includes rule help). |
+| `?` or `F1` | Keyboard shortcuts. |
+| `t` / `b` / `s` | Next theme / toggle background / toggle border style. |
+| `r` | Refresh analysis. |
+| `q` | Quit. |
+
+Minimum supported grid: **64 × 24**. Below that, a polite resize screen is shown.
+
+---
+
+## CI, baselines and hooks
+
+`envpilot init . --hook` writes a `.git/hooks/pre-commit` hook:
+
+```sh
+#!/bin/sh
+# envpilot pre-commit hook
+exec envpilot check --changed-only --fail-on warning .
+```
+
+For GitHub Actions, install the release and analyze the PR diff:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- run: curl -fsSL https://raw.githubusercontent.com/errty-r/EnvPilot/main/scripts/install.sh | sh
+- run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+- run: envpilot check . --changed-only --base "origin/${{ github.base_ref }}" --format sarif > envpilot.sarif
+```
+
+Baselines let existing findings pass while new ones still fail CI:
+
+```sh
+envpilot check . --baseline .envpilot-baseline.json --update-baseline
+envpilot check . --baseline .envpilot-baseline.json
+```
+
+Baseline fingerprints are line-independent; the baseline file is plain JSON
+(`{"version":1,"findings":[...]}`) and belongs in version control.
+
+---
+
+## Development
+
+```sh
+bun install
+cargo build -p envpilot-engine        # debug engine used by TS clients/tests
+bun run check                         # oxfmt check + oxlint + tsc
+bun test && cargo test --workspace    # TS + Rust tests
+bun run compile                       # AOT binaries -> dist/
+bun run package:release               # archive for the current platform -> release/
+bun run version:check                 # verify versions across Cargo/packages/lockfile
+bun run version:set 0.2.0             # bump all versions from Cargo.toml
+```
+
+### Project layout
+
+```text
+crates/envpilot-core/     Rust library: parsers, scanners, rules, fixes, env files
+crates/envpilot-engine/   JSON-RPC engine binary (analyze, fix, rules, env.diff/env.sync)
+protocol/schema.json      Source of truth for the engine protocol (v1)
+packages/config/          themes, terminal palette derivation, user TOML config
+packages/engine/          TypeScript client + protocol types
+packages/cli/             commander CLI, formatters, baselines, completions
+packages/tui/             OpenTUI + React dashboard
+scripts/                  compile.ts, package-release.ts, version.ts, install.sh
+```
+
+`oxlint` and `oxfmt` are root devDependencies only; they are not bundled into the
+executables. Releases are built natively on Linux x86_64, macOS arm64/x86_64 and
+Windows x86_64 by `.github/workflows/release.yml` when a `v*` tag is pushed:
+
+```sh
+bun run version:set 0.2.0
+git commit -am "chore: release v0.2.0"
+git tag v0.2.0 && git push origin dev --tags
+```
+
+---
+
+## License
+
+[MIT](LICENSE) © 2026 EnvPilot contributors

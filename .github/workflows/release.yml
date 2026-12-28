@@ -1,0 +1,97 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: ".bun-version"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+      - name: Check version matches tag
+        run: bun run version:check "$GITHUB_REF_NAME"
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Rust tests
+        run: cargo test --workspace
+      - name: Build engine for TS tests
+        run: cargo build -p envpilot-engine
+      - name: Format, lint and typecheck
+        run: bun run check
+      - name: TypeScript tests
+        run: bun test
+
+  build:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: ".bun-version"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+      - name: Build binaries (AOT)
+        run: bun run compile
+      - name: Smoke test CLI
+        shell: bash
+        run: |
+          ./dist/envpilot check fixtures/basic --fail-on never --no-color > /dev/null
+          ./dist/envpilot rules --json > /dev/null
+          ./dist/envpilot completions bash > /dev/null
+      - name: Package release archive
+        run: bun run scripts/package-release.ts "${{ matrix.target }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: envpilot-${{ matrix.target }}
+          path: release/envpilot-*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Create checksums
+        run: |
+          cd release
+          sha256sum envpilot-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "EnvPilot $GITHUB_REF_NAME" \
+            --generate-notes

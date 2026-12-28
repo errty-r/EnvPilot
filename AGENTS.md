@@ -25,6 +25,11 @@ packages/tui/             OpenTUI + React terminal UI, AOT-compiled with Bun
   src/hooks/              state/effects: use-engine, use-appearance, use-dashboard, use-actions, use-keyboard, use-notice
   src/lib/                pure helpers: views/ (filters/sorts/overview), detail/ (detail lines), text, editor, rules, args
 scripts/compile.ts        AOT builds dist/ (Rust engine + both Bun executables)
+scripts/package-release.ts Packages dist/ + completions + docs into release/
+scripts/version.ts        Checks/syncs the workspace version across Cargo and packages
+scripts/install.sh        Downloads, verifies (SHA256) and installs a release
+README.md / LICENSE       User documentation and MIT license
+.github/workflows/release.yml  Tag-triggered release builds (Linux/macOS/Windows)
 fixtures/                 Small example projects used by tests and manual checks
 .opencode/skills/         Project skills: dev workflow, adding rules, evolving protocol
 .oxlintrc.json            oxlint config (dev-only linter)
@@ -67,6 +72,10 @@ bun run packages/cli/src/index.ts rules [--category security] [--json]
 bun run packages/cli/src/index.ts explain missing-local [--json]
 bun run packages/cli/src/index.ts config validate [path]
 bun run packages/cli/src/index.ts init . --hook                      # add a git pre-commit hook
+bun run packages/cli/src/index.ts completions bash                  # bash | zsh | fish
+bun run version:check                                               # verify Cargo/packages/lock versions
+bun run version:set 0.2.0                                          # bump every version
+bun run package:release                                             # archive release/ for current host
 bun run packages/tui/src/index.tsx fixtures/basic                   # run TUI from source (needs a TTY)
 ```
 
@@ -133,6 +142,15 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `rule.ignore` uses `src/suppress.rs`; `env.diff`/`env.sync` use
   `src/envfiles.rs` (secret-looking values are masked in diff results, and sync
   never copies values into an example file; writes are atomic with a cache backup).
+- Release tooling: `Cargo.toml` (`workspace.package.version`) is the version
+  source of truth; `scripts/version.ts` keeps `Cargo.lock` and every package.json in
+  sync and verifies `v*` tags in `.github/workflows/release.yml`. The release
+  workflow runs tests, builds AOT binaries on Linux x86_64, macOS arm64/x86_64 and
+  Windows x86_64, packages archives with `scripts/package-release.ts` (binaries,
+  completions, README, LICENSE) plus `SHA256SUMS`, and publishes a GitHub release.
+  `scripts/install.sh` verifies checksums and installs all three binaries to
+  `~/.local/bin` (overridable with `ENVPILOT_INSTALL_DIR` / `ENVPILOT_VERSION`).
+  Keep README.md command tables and rule descriptions in sync with the CLI/rules.
 - CLI workflow helpers: `check --changed-only [--base <ref>]` filters findings to
   files changed since `<ref>` plus untracked files (fileless project-level findings
   stay visible); `--baseline <file>`/`--update-baseline` stores line-independent
@@ -280,4 +298,5 @@ Rule ids are lowercase kebab-case and stable; users suppress them via `ignore`.
 ## Environment
 
 Bun ≥ 1.5 (pinned in `.bun-version`; AOT compilation needs 1.5+), Rust ≥ 1.98 (edition 2024, required by oxc 0.164), Node not required.
-README/user documentation is intentionally written after the feature set stabilises.
+User documentation lives in `README.md`; update it when commands, flags, rules or the
+TUI keymap change.

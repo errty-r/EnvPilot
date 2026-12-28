@@ -40,6 +40,10 @@ bun run packages/cli/src/index.ts fix fixtures/basic            # dry-run previe
 bun run packages/tui/src/index.tsx fixtures/basic               # interactive TTY only
 bun run packages/cli/src/index.ts themes --json                 # list UI themes
 bun run packages/cli/src/index.ts config show                   # effective user config
+bun run packages/cli/src/index.ts completions bash              # shell completions
+bun run version:check                                           # workspace version consistency
+bun run version:set 0.2.0                                      # bump all versions
+bun run package:release                                         # build release/ archive
 ```
 
 To exercise the TUI without a real terminal, use `script` with a pipe:
@@ -116,7 +120,14 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
 bun run compile          # cargo release engine + Bun AOT binaries -> dist/
 bun run build            # alias for `bun run compile`
 bun run build:ts         # AOT-compile TS binaries only (`scripts/compile.ts --skip-rust`)
+bun run package:release  # archive dist binaries + completions + docs -> release/
 ```
+
+Releases are tag-driven: `bun run version:set X.Y.Z`, commit, `git tag vX.Y.Z`, push
+the tag. `.github/workflows/release.yml` verifies the tag, builds on Linux x86_64,
+macOS arm64/x86_64 and Windows x86_64, publishes archives and `SHA256SUMS`.
+`scripts/install.sh` downloads/verifies a release into `~/.local/bin`. Keep
+`README.md` in sync with user-facing commands, flags, rules and keybindings.
 
 `scripts/compile.ts` uses `bun build --compile --aot` (Bun ≥ 1.5, pinned in
 `.bun-version`) and copies `envpilot`, `envpilot-tui` and `envpilot-engine` into
