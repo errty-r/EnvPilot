@@ -88,7 +88,9 @@ function setVersion(next: string): void {
 
 const [command = "check", value] = process.argv.slice(2);
 if (command === "check") {
-  check(value ?? process.env.GITHUB_REF_NAME);
+  const tag =
+    value ?? (process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : undefined);
+  check(tag);
 } else if (command === "set") {
   if (!value) fail("usage: version.ts set <version>");
   setVersion(value);
