@@ -8,7 +8,7 @@ use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, BinaryExpression, BinaryOperator, BindingPattern, CallExpression,
     ComputedMemberExpression, Expression, LogicalExpression, LogicalOperator, ObjectPattern,
-    PropertyKey, SpreadElement, StaticMemberExpression, VariableDeclarator,
+    ObjectPropertyKind, PropertyKey, SpreadElement, StaticMemberExpression, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -48,6 +48,7 @@ struct EnvVisitor<'a> {
     dynamic: Vec<ReadRef>,
     hints: BTreeMap<String, String>,
     optional_depth: usize,
+    in_env_schema: bool,
 }
 
 fn unwrap_expr<'a>(mut expr: &'a Expression<'a>) -> &'a Expression<'a> {
@@ -135,6 +136,99 @@ fn env_read_name(expr: &Expression) -> Option<String> {
     }
 }
 
+fn is_env_like_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("env") || lower.contains("config")
+}
+
+fn is_env_context_file(file: &str, source_text: &str) -> bool {
+    let lower = file.to_ascii_lowercase();
+    lower.contains("env")
+        || lower.contains("config")
+        || source_text.contains("ConfigModule")
+        || source_text.contains("validationSchema")
+        || source_text.contains("process.env")
+        || source_text.contains("import.meta.env")
+        || source_text.contains("Bun.env")
+        || source_text.contains("Deno.env")
+}
+
+fn is_env_key_style(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    first.is_ascii_uppercase() && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn is_zod_identifier(expr: &Expression) -> bool {
+    match unwrap_expr(expr) {
+        Expression::Identifier(id) => {
+            let name = id.name.as_str();
+            name == "z" || name.eq_ignore_ascii_case("zod")
+        }
+        _ => false,
+    }
+}
+
+/// Returns true when the expression is a call chain with `.optional()`,
+/// `.default(...)`, `.nullish()`, `.catch(...)` or `.prefault(...)`.
+fn zod_chain_optional(expr: &Expression) -> bool {
+    match unwrap_expr(expr) {
+        Expression::CallExpression(call) => {
+            if let Expression::StaticMemberExpression(member) = unwrap_expr(&call.callee) {
+                let prop = member.property.name.as_str();
+                if matches!(
+                    prop,
+                    "optional" | "default" | "nullish" | "catch" | "prefault"
+                ) {
+                    return true;
+                }
+                return zod_chain_optional(&member.object);
+            }
+            false
+        }
+        Expression::LogicalExpression(logical) if logical.operator == LogicalOperator::Or => {
+            // z.string().or(z.literal("")) is not a default, keep walking for optional markers.
+            zod_chain_optional(&logical.left) || zod_chain_optional(&logical.right)
+        }
+        _ => false,
+    }
+}
+
+fn zod_static_key(prop: &ObjectPropertyKind) -> Option<(String, Span)> {
+    let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+        return None;
+    };
+    match &prop.key {
+        PropertyKey::StaticIdentifier(id) => Some((id.name.to_string(), id.span)),
+        PropertyKey::StaticStringLiteral(s) => s.value.as_str().map(|v| (v.to_string(), s.span)),
+        _ => None,
+    }
+}
+
+fn zod_call_object<'a>(
+    call: &'a CallExpression<'a>,
+) -> Option<&'a oxc_ast::ast::ObjectExpression<'a>> {
+    let Expression::StaticMemberExpression(member) = unwrap_expr(&call.callee) else {
+        return None;
+    };
+    if !matches!(
+        member.property.name.as_str(),
+        "object" | "strictObject" | "looseObject"
+    ) || !is_zod_identifier(&member.object)
+    {
+        return None;
+    }
+    call.arguments
+        .first()
+        .and_then(|arg| arg.as_expression())
+        .and_then(|expr| match unwrap_expr(expr) {
+            Expression::ObjectExpression(obj) => Some(&**obj),
+            _ => None,
+        })
+}
+
 impl<'a> EnvVisitor<'a> {
     fn record(&mut self, name: &str, source: &str, span: Span) {
         self.record_with_optional(name, source, span, self.optional_depth > 0);
@@ -179,6 +273,36 @@ impl<'a> EnvVisitor<'a> {
             column,
             source: "dynamic".to_string(),
         });
+    }
+
+    fn record_zod_object<'b>(&mut self, obj: &oxc_ast::ast::ObjectExpression<'b>) {
+        for prop in &obj.properties {
+            let Some((name, span)) = zod_static_key(prop) else {
+                continue;
+            };
+            if !is_env_key_style(&name) {
+                continue;
+            }
+            let ObjectPropertyKind::ObjectProperty(property) = prop else {
+                continue;
+            };
+            let optional = zod_chain_optional(&property.value);
+            self.record_with_optional(&name, "zod", span, optional);
+            let value_span = property.value.span();
+            let end = (value_span.end as usize).min(self.source_text.len());
+            let start = value_span.start as usize;
+            if start < end
+                && self.source_text.is_char_boundary(start)
+                && self.source_text.is_char_boundary(end)
+            {
+                let value_src = &self.source_text[start..end];
+                if value_src.contains("number(") {
+                    self.hint(&name, "int");
+                } else if value_src.contains("boolean(") {
+                    self.hint(&name, "bool");
+                }
+            }
+        }
     }
 
     fn collect_object_pattern(&mut self, pattern: &ObjectPattern<'a>, source: &str) {
@@ -283,10 +407,24 @@ impl<'a> Visit<'a> for EnvVisitor<'a> {
                 }
             }
         }
+        let env_name = match &it.id {
+            BindingPattern::BindingIdentifier(id) => is_env_like_name(id.name.as_str()),
+            _ => false,
+        };
+        let previous = self.in_env_schema;
+        if env_name {
+            self.in_env_schema = true;
+        }
         walk::walk_variable_declarator(self, it);
+        self.in_env_schema = previous;
     }
 
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
+        if self.in_env_schema {
+            if let Some(obj) = zod_call_object(it) {
+                self.record_zod_object(obj);
+            }
+        }
         // Number(process.env.PORT) / parseInt(...) / Boolean(...) type hints.
         if let Expression::Identifier(id) = unwrap_expr(&it.callee) {
             let hint = match id.name.as_str() {
@@ -346,6 +484,7 @@ pub fn scan_file(file: &str, source_text: &str, source_type: SourceType) -> Code
         dynamic: Vec::new(),
         hints: BTreeMap::new(),
         optional_depth: 0,
+        in_env_schema: is_env_context_file(file, source_text),
     };
     visitor.visit_program(&ret.program);
     let mut reads = visitor.reads;
@@ -400,6 +539,11 @@ pub fn may_read_env(content: &str) -> bool {
         "os.LookupEnv",
         "env::var",
         "GetEnvironmentVariable",
+        "z.object",
+        "z.strictObject",
+        "z.looseObject",
+        "from \"zod\"",
+        "from 'zod'",
     ];
     MARKERS.iter().any(|m| content.contains(m))
 }
@@ -506,6 +650,48 @@ mod tests {
         let s = scan("const x = process.arguments; const env = { FOO: 1 }; console.log(env.FOO);");
         assert!(s.reads.is_empty());
         assert!(s.dynamic.is_empty());
+    }
+
+    #[test]
+    fn recognizes_zod_env_schema_keys() {
+        let s = scan_file(
+            "src/config/env.ts",
+            r#"
+            import { z } from "zod";
+            export const envSchema = z.object({
+              PORT: z.coerce.number().default(3000),
+              DATABASE_URL: z.string().url(),
+              DEBUG: z.coerce.boolean().optional(),
+              email: z.string(),
+            });
+            "#,
+            SourceType::ts(),
+        );
+        let flags: Vec<(&str, bool)> = s
+            .reads
+            .iter()
+            .map(|r| (r.name.as_str(), r.optional))
+            .collect();
+        assert_eq!(
+            flags,
+            vec![("PORT", true), ("DATABASE_URL", false), ("DEBUG", true),]
+        );
+        assert!(s.reads.iter().all(|r| r.source == "zod"));
+        assert_eq!(s.hints.get("PORT").map(String::as_str), Some("int"));
+        assert_eq!(s.hints.get("DEBUG").map(String::as_str), Some("bool"));
+    }
+
+    #[test]
+    fn ignores_unrelated_zod_request_schema() {
+        let s = scan_file(
+            "src/routes/users.ts",
+            r#"
+            import { z } from "zod";
+            export const userSchema = z.object({ name: z.string(), email: z.string() });
+            "#,
+            SourceType::ts(),
+        );
+        assert!(s.reads.is_empty());
     }
 
     #[test]

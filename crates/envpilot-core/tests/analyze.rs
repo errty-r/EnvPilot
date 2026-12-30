@@ -283,6 +283,43 @@ jobs:
 }
 
 #[test]
+fn zod_env_schema_counts_as_code_usage() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        ".env.example",
+        "PORT=3000\nDATABASE_URL=https://example.com\nDEBUG=false\n",
+    );
+    write(
+        root,
+        "src/config/env.ts",
+        r#"import { z } from "zod";
+export const envSchema = z.object({
+  PORT: z.coerce.number().default(3000),
+  DATABASE_URL: z.string().url(),
+  DEBUG: z.coerce.boolean().optional(),
+  REQUIRED_FROM_ZOD: z.string(),
+});
+"#,
+    );
+    let result = analyze_project(root);
+    let unused: Vec<&str> = rules_for(&result, "unused-example")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert!(unused.is_empty(), "{unused:?}");
+    let missing: Vec<&str> = rules_for(&result, "missing-example")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert_eq!(missing, vec!["REQUIRED_FROM_ZOD"]);
+    let port = result.variables.iter().find(|v| v.name == "PORT").unwrap();
+    assert!(port.presence.code);
+    assert!(port.reads.iter().any(|r| r.source == "zod"));
+}
+
+#[test]
 fn dynamic_access_suppresses_unused_and_reports_info() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
