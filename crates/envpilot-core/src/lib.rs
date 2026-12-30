@@ -772,10 +772,16 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
 
     let mut vars: BTreeMap<String, Acc> = BTreeMap::new();
 
-    // Code reads.
+    // Code reads. C# configuration reads are deferred until env sources are loaded so
+    // their case-insensitive variable names can be matched to existing declarations.
     let mut required_read_vars: BTreeSet<String> = BTreeSet::new();
+    let mut config_reads: Vec<&crate::code::CodeRead> = Vec::new();
     for read in &code.reads {
         if is_builtin_read(&read.source, &read.name) {
+            continue;
+        }
+        if read.source.starts_with("csharp:config") {
+            config_reads.push(read);
             continue;
         }
         let acc = new_acc(&mut vars, &read.name);
@@ -933,6 +939,65 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         acc.items.push((occ, raw));
     }
 
+    // Resolve C# configuration keys against declared variables without case sensitivity.
+    for read in &config_reads {
+        let resolved = vars
+            .keys()
+            .find(|name| name.eq_ignore_ascii_case(&read.name))
+            .cloned()
+            .unwrap_or_else(|| read.name.clone());
+        let acc = new_acc(&mut vars, &resolved);
+        if !acc.report.reads.iter().any(|r| {
+            r.file == read.file
+                && r.line == read.line
+                && r.column == read.column
+                && r.source == read.source
+        }) {
+            acc.report.reads.push(ReadRef {
+                file: read.file.clone(),
+                line: read.line,
+                column: read.column,
+                source: read.source.clone(),
+            });
+        }
+        acc.report.presence.code = true;
+        if !read.optional {
+            required_read_vars.insert(acc.report.name.clone());
+        }
+    }
+
+    // C# GetSection("Booking") binds every `Booking__*` key in the env files.
+    for section in &code.sections {
+        let prefix = section.prefix.to_ascii_lowercase();
+        let child_prefix = format!("{prefix}__");
+        let matched: Vec<String> = vars
+            .keys()
+            .filter(|name| {
+                let lower = name.to_ascii_lowercase();
+                lower == prefix || lower.starts_with(&child_prefix)
+            })
+            .cloned()
+            .collect();
+        for name in matched {
+            let acc = vars.get_mut(&name).expect("matched variable");
+            acc.report.presence.code = true;
+            if !acc.report.reads.iter().any(|r| {
+                r.file == section.file
+                    && r.line == section.line
+                    && r.column == section.column
+                    && r.source == section.source
+            }) {
+                acc.report.reads.push(ReadRef {
+                    file: section.file.clone(),
+                    line: section.line,
+                    column: section.column,
+                    source: section.source.clone(),
+                });
+            }
+            required_read_vars.insert(name);
+        }
+    }
+
     // Finalize variable reports: ordering and type inference.
     for acc in vars.values_mut() {
         acc.items.sort_by(|(a, _), (b, _)| {
@@ -972,7 +1037,13 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
             }
         }
         if acc.report.value_type.is_none() {
-            if let Some(hint) = code.hints.get(&acc.report.name) {
+            let hint = code.hints.get(&acc.report.name).or_else(|| {
+                code.hints
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(&acc.report.name))
+                    .map(|(_, hint)| hint)
+            });
+            if let Some(hint) = hint {
                 let upper = acc.report.name.to_ascii_uppercase();
                 let vt = match hint.as_str() {
                     "int" if upper == "PORT" || upper.ends_with("_PORT") => Some(ValueType::Port),
@@ -993,6 +1064,16 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
             }
         }
         acc.report.occurrences = acc.items.iter().map(|(occ, _)| occ.clone()).collect();
+        acc.report.reads.sort_by(|a, b| {
+            a.file
+                .cmp(&b.file)
+                .then(a.line.cmp(&b.line))
+                .then(a.column.cmp(&b.column))
+                .then(a.source.cmp(&b.source))
+        });
+        acc.report.reads.dedup_by(|a, b| {
+            a.file == b.file && a.line == b.line && a.column == b.column && a.source == b.source
+        });
     }
 
     let local_paths = sources.local_paths.clone();

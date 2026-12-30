@@ -29,6 +29,17 @@ pub struct CodeRead {
     pub optional: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeSection {
+    /// Configuration section prefix (e.g. `Booking` for `GetSection("Booking")`).
+    pub prefix: String,
+    pub file: String,
+    pub line: u32,
+    pub column: u32,
+    pub source: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeScan {
@@ -38,6 +49,9 @@ pub struct CodeScan {
     /// Type hints inferred from how the value is used (variable -> "int" | "bool").
     #[serde(default)]
     pub hints: BTreeMap<String, String>,
+    /// Configuration sections bound wholesale (C# `GetSection("Booking")`).
+    #[serde(default)]
+    pub sections: Vec<CodeSection>,
 }
 
 struct EnvVisitor<'a> {
@@ -502,6 +516,7 @@ pub fn scan_file(file: &str, source_text: &str, source_type: SourceType) -> Code
         reads,
         dynamic: visitor.dynamic,
         hints: visitor.hints,
+        sections: Vec::new(),
     }
 }
 
@@ -544,6 +559,11 @@ pub fn may_read_env(content: &str) -> bool {
         "z.looseObject",
         "from \"zod\"",
         "from 'zod'",
+        "GetSection(",
+        "GetRequiredSection(",
+        "GetConnectionString(",
+        "GetValue<",
+        "onfiguration[",
     ];
     MARKERS.iter().any(|m| content.contains(m))
 }

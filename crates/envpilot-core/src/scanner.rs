@@ -2,7 +2,7 @@
 //! on-disk cache for per-file environment reads keyed by mtime and size.
 
 use crate::ci;
-use crate::code::{CodeRead, CodeScan, may_read_env, scan_any};
+use crate::code::{CodeRead, CodeScan, CodeSection, may_read_env, scan_any};
 use crate::compose;
 use crate::dotenv::{self, DotenvFile};
 use crate::model::ReadRef;
@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-const CACHE_VERSION: u32 = 3;
+const CACHE_VERSION: u32 = 4;
 
 const SKIP_DIRS: &[&str] = &[
     "node_modules",
@@ -371,6 +371,8 @@ struct CacheEntry {
     dynamic: Vec<ReadRef>,
     #[serde(default)]
     hints: BTreeMap<String, String>,
+    #[serde(default)]
+    sections: Vec<CodeSection>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -503,12 +505,12 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
                 }
             }
             let content = read_text(path)?;
-            let (reads, dynamic, hints) = if may_read_env(&content) {
+            let (reads, dynamic, hints, sections) = if may_read_env(&content) {
                 let source_type = SourceType::from_path(path).unwrap_or_else(|_| SourceType::tsx());
                 let scan = scan_any(rel, &content, source_type);
-                (scan.reads, scan.dynamic, scan.hints)
+                (scan.reads, scan.dynamic, scan.hints, scan.sections)
             } else {
-                (Vec::new(), Vec::new(), BTreeMap::new())
+                (Vec::new(), Vec::new(), BTreeMap::new(), Vec::new())
             };
             Some((
                 rel.clone(),
@@ -518,6 +520,7 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
                     reads,
                     dynamic,
                     hints,
+                    sections,
                 },
             ))
         })
@@ -529,6 +532,7 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
         let (rel, entry) = item;
         all.reads.extend(entry.reads.iter().cloned());
         all.dynamic.extend(entry.dynamic.iter().cloned());
+        all.sections.extend(entry.sections.iter().cloned());
         for (name, hint) in &entry.hints {
             all.hints
                 .entry(name.clone())
@@ -559,6 +563,13 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
             .cmp(&b.file)
             .then(a.line.cmp(&b.line))
             .then(a.column.cmp(&b.column))
+    });
+    all.sections.sort_by(|a, b| {
+        a.file
+            .cmp(&b.file)
+            .then(a.line.cmp(&b.line))
+            .then(a.column.cmp(&b.column))
+            .then(a.prefix.cmp(&b.prefix))
     });
     all
 }

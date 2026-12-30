@@ -1,7 +1,7 @@
 //! Environment-read extraction for Python, Go, Rust and C# using focused regex
 //! scanners. These run only on files that pass the content prefilter.
 
-use crate::code::{CodeRead, CodeScan};
+use crate::code::{CodeRead, CodeScan, CodeSection};
 use crate::dotenv::{line_starts, offset_to_line_col};
 use regex::Regex;
 use std::sync::OnceLock;
@@ -63,6 +63,19 @@ fn normalize(file: &str, mut scan: CodeScan) -> CodeScan {
     });
     scan.reads.dedup_by(|a, b| {
         a.file == b.file && a.line == b.line && a.column == b.column && a.name == b.name
+    });
+    for section in &mut scan.sections {
+        section.file = file.to_string();
+    }
+    scan.sections.sort_by(|a, b| {
+        a.file
+            .cmp(&b.file)
+            .then(a.line.cmp(&b.line))
+            .then(a.column.cmp(&b.column))
+            .then(a.prefix.cmp(&b.prefix))
+    });
+    scan.sections.dedup_by(|a, b| {
+        a.file == b.file && a.line == b.line && a.column == b.column && a.prefix == b.prefix
     });
     scan
 }
@@ -211,19 +224,67 @@ pub fn scan_rust(file: &str, content: &str) -> CodeScan {
     normalize(file, scan)
 }
 
-fn csharp_pattern() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r#"Environment\.GetEnvironmentVariable\s*\(\s*"([A-Za-z_][A-Za-z0-9_]*)"#)
+fn csharp_patterns() -> (
+    &'static Regex,
+    &'static Regex,
+    &'static Regex,
+    &'static Regex,
+    &'static Regex,
+) {
+    static ENV: OnceLock<Regex> = OnceLock::new();
+    static INDEX: OnceLock<Regex> = OnceLock::new();
+    static SECTION: OnceLock<Regex> = OnceLock::new();
+    static VALUE: OnceLock<Regex> = OnceLock::new();
+    static CONNECTION: OnceLock<Regex> = OnceLock::new();
+    (
+        ENV.get_or_init(|| {
+            Regex::new(r#"Environment\.GetEnvironmentVariable\s*\(\s*"([A-Za-z_][A-Za-z0-9_]*)"#)
+                .unwrap()
+        }),
+        INDEX.get_or_init(|| {
+            Regex::new(
+                r#"(?i)\b(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?:[A-Za-z_]*[Cc]onfig(?:uration)?)\s*\[\s*"([^"]+)"\s*\]"#,
+            )
             .unwrap()
-    })
+        }),
+        SECTION.get_or_init(|| {
+            Regex::new(r#"(?i)\.(?:GetSection|GetRequiredSection)\s*\(\s*"([^"]+)""#).unwrap()
+        }),
+        VALUE.get_or_init(|| {
+            Regex::new(
+                r#"(?i)\.GetValue\s*<\s*([A-Za-z0-9_?.]+)\s*>\s*\(\s*"([^"]+)""#,
+            )
+            .unwrap()
+        }),
+        CONNECTION.get_or_init(|| {
+            Regex::new(r#"(?i)\.GetConnectionString\s*\(\s*"([^"]+)""#).unwrap()
+        }),
+    )
+}
+
+fn config_key_to_env(key: &str) -> String {
+    key.trim().replace(':', "__")
+}
+
+fn config_type_hint(ty: &str) -> Option<&'static str> {
+    let ty = ty.trim().trim_end_matches('?');
+    match ty {
+        "int" | "long" | "short" | "byte" | "uint" | "ulong" | "ushort" | "sbyte" | "double"
+        | "float" | "decimal" => Some("int"),
+        "bool" | "Boolean" => Some("bool"),
+        _ => None,
+    }
 }
 
 /// C#: `Environment.GetEnvironmentVariable("X")`; a following `??` marks an optional read.
+/// Also recognises ASP.NET Core `IConfiguration` reads (`GetSection`, `GetValue`,
+/// `GetConnectionString`, indexer `Configuration["Section:Key"]`) mapped to the
+/// standard double-underscore environment variable names.
 pub fn scan_csharp(file: &str, content: &str) -> CodeScan {
     let mut scan = CodeScan::default();
     let starts = line_starts(content);
-    for caps in csharp_pattern().captures_iter(content) {
+    let (env_re, index_re, section_re, value_re, connection_re) = csharp_patterns();
+    for caps in env_re.captures_iter(content) {
         let whole = caps.get(0).unwrap();
         let name = &caps[1];
         let suffix = suffix_window(content, whole.end(), 25);
@@ -249,6 +310,62 @@ pub fn scan_csharp(file: &str, content: &str) -> CodeScan {
         } else if prefix.ends_with("bool.Parse(") || prefix.ends_with("Convert.ToBoolean(") {
             hint_for(&mut scan, name, "bool");
         }
+    }
+    for caps in index_re.captures_iter(content) {
+        let whole = caps.get(0).unwrap();
+        let key = config_key_to_env(&caps[1]);
+        add_read(
+            &mut scan,
+            content,
+            &starts,
+            whole.start(),
+            &key,
+            "csharp:config",
+            false,
+        );
+    }
+    for caps in value_re.captures_iter(content) {
+        let whole = caps.get(0).unwrap();
+        let ty = &caps[1];
+        let key = config_key_to_env(&caps[2]);
+        add_read(
+            &mut scan,
+            content,
+            &starts,
+            whole.start(),
+            &key,
+            "csharp:config",
+            false,
+        );
+        if let Some(hint) = config_type_hint(ty) {
+            hint_for(&mut scan, &key, hint);
+        }
+    }
+    for caps in connection_re.captures_iter(content) {
+        let whole = caps.get(0).unwrap();
+        let name = &caps[1];
+        let key = format!("ConnectionStrings__{}", name.trim());
+        add_read(
+            &mut scan,
+            content,
+            &starts,
+            whole.start(),
+            &key,
+            "csharp:config",
+            false,
+        );
+    }
+    for caps in section_re.captures_iter(content) {
+        let whole = caps.get(0).unwrap();
+        let key = config_key_to_env(&caps[1]);
+        let (line, column) = offset_to_line_col(content, &starts, whole.start());
+        scan.sections.push(CodeSection {
+            prefix: key,
+            file: String::new(),
+            line,
+            column,
+            source: "csharp:config-section".to_string(),
+        });
     }
     normalize(file, scan)
 }
@@ -312,6 +429,32 @@ mod tests {
         );
         assert_eq!(s.hints.get("PORT").map(String::as_str), Some("int"));
         assert_eq!(s.hints.get("DEBUG").map(String::as_str), Some("bool"));
+    }
+
+    #[test]
+    fn csharp_configuration_reads_sections_and_types() {
+        let s = scan_csharp(
+            "Program.cs",
+            r#"
+var builder = WebApplication.CreateBuilder(args);
+var conn = builder.Configuration.GetConnectionString("Default");
+builder.Services.Configure<BookingOptions>(builder.Configuration.GetSection("Booking"));
+var apply = builder.Configuration.GetValue<bool>("ApplyMigrations");
+var host = builder.Configuration["Email:SmtpHost"];
+var missing = builder.Configuration["Missing:Key"];
+"#,
+        );
+        let names: Vec<&str> = s.reads.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"ConnectionStrings__Default"), "{names:?}");
+        assert!(names.contains(&"ApplyMigrations"), "{names:?}");
+        assert!(names.contains(&"Email__SmtpHost"), "{names:?}");
+        assert!(names.contains(&"Missing__Key"), "{names:?}");
+        assert_eq!(
+            s.hints.get("ApplyMigrations").map(String::as_str),
+            Some("bool")
+        );
+        let prefixes: Vec<&str> = s.sections.iter().map(|sec| sec.prefix.as_str()).collect();
+        assert_eq!(prefixes, vec!["Booking"]);
     }
 
     #[test]
