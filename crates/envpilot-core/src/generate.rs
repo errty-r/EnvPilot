@@ -78,7 +78,13 @@ fn existing_keys(sources: &scanner::ConfigSources, target: &str) -> BTreeSet<Str
         .iter()
         .find(|src| src.role == "example" && src.rel == target)
     {
-        return src.parsed.entries.iter().map(|e| e.key.clone()).collect();
+        return src
+            .parsed
+            .entries
+            .iter()
+            .map(|e| e.key.clone())
+            .chain(src.commented.iter().map(|a| a.key.clone()))
+            .collect();
     }
     BTreeSet::new()
 }

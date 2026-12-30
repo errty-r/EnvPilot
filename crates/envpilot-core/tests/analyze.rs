@@ -874,3 +874,68 @@ var smtp = builder.Configuration["Email:SmtpHost"];
     assert!(management.contains("Email__SmtpHost=\n"));
     assert!(management.contains("UNUSED_MANAGEMENT="));
 }
+
+#[test]
+fn commented_example_alternatives_are_not_missing_or_unused() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        ".env.example",
+        "PORT=3000\n# ConnectionStrings__Postgres=Host=localhost;Database=app\n#SENTRY_DSN=\n",
+    );
+    write(
+        root,
+        "Program.cs",
+        r#"var builder = WebApplication.CreateBuilder(args);
+var cs = builder.Configuration.GetConnectionString("Postgres");
+var port = builder.Configuration["PORT"];
+"#,
+    );
+    let result = analyze_project(root);
+    assert!(
+        rules_for(&result, "missing-example").is_empty(),
+        "{:?}",
+        result.findings
+    );
+    assert!(
+        rules_for(&result, "unused-example").is_empty(),
+        "{:?}",
+        result.findings
+    );
+    let cs = result
+        .variables
+        .iter()
+        .find(|v| v.name == "ConnectionStrings__Postgres")
+        .unwrap();
+    assert!(cs.presence.example);
+    assert!(cs.presence.code);
+}
+
+#[test]
+fn compose_default_values_do_not_require_local_variables() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, ".env.example", "PORT=3000\nOPTIONAL_FLAG=1\n");
+    write(root, ".env.local", "PORT=3000\n");
+    write(root, "src/app.ts", "console.log(process.env.PORT);\n");
+    write(
+        root,
+        "compose.yaml",
+        "services:\n  api:\n    environment:\n      OPTIONAL_FLAG: ${OPTIONAL_FLAG:-default}\n",
+    );
+    let result = analyze_project(root);
+    let missing_local: Vec<&str> = rules_for(&result, "missing-local")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert!(
+        !missing_local.contains(&"OPTIONAL_FLAG"),
+        "{missing_local:?}"
+    );
+    assert!(
+        rules_for(&result, "unused-example").is_empty(),
+        "{:?}",
+        result.findings
+    );
+}

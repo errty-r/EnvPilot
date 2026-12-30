@@ -178,6 +178,7 @@ pub struct DotenvSource {
     pub content: String,
     pub role: &'static str,
     pub parsed: DotenvFile,
+    pub commented: Vec<dotenv::DotenvAlternative>,
 }
 
 #[derive(Debug, Clone)]
@@ -318,6 +319,11 @@ pub fn discover_config_sources(root: &Path, exclude: &[String]) -> ConfigSources
         if let Some(role) = dotenv_role(name) {
             if let Some(content) = read_text(&path) {
                 let parsed = dotenv::parse(&content);
+                let commented = if role == "example" {
+                    dotenv::parse_alternatives(&content)
+                } else {
+                    Vec::new()
+                };
                 if role == "example" {
                     out.example_paths.push(rel.clone());
                     if out.example_path.is_none() {
@@ -332,6 +338,7 @@ pub fn discover_config_sources(root: &Path, exclude: &[String]) -> ConfigSources
                     content,
                     role,
                     parsed,
+                    commented,
                 });
             }
         } else if is_compose_file(name) {

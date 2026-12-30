@@ -68,6 +68,44 @@ fn is_space(b: u8) -> bool {
     b == b' ' || b == b'\t'
 }
 
+#[derive(Debug, Clone)]
+pub struct DotenvAlternative {
+    pub key: String,
+    pub value: String,
+    pub line: u32,
+    pub column: u32,
+}
+
+/// Extracts commented-out assignments such as `# DATABASE_URL=postgres://...`
+/// from example files. They document optional alternatives without activating them.
+pub fn parse_alternatives(content: &str) -> Vec<DotenvAlternative> {
+    let mut out = Vec::new();
+    for (idx, line) in content.lines().enumerate() {
+        let trimmed = line.trim_start();
+        let Some(after_hash) = trimmed.strip_prefix('#') else {
+            continue;
+        };
+        let after_hash_trim = after_hash.trim_start();
+        if after_hash_trim.is_empty() || after_hash_trim.starts_with('#') {
+            continue;
+        }
+        let parsed = parse(after_hash_trim);
+        if !parsed.errors.is_empty() || parsed.entries.len() != 1 {
+            continue;
+        }
+        let entry = &parsed.entries[0];
+        let candidate_col0 =
+            line.len() - trimmed.len() + 1 + (after_hash.len() - after_hash_trim.len());
+        out.push(DotenvAlternative {
+            key: entry.key.clone(),
+            value: entry.value.clone(),
+            line: idx as u32 + 1,
+            column: candidate_col0 as u32 + entry.column,
+        });
+    }
+    out
+}
+
 pub fn parse(content: &str) -> DotenvFile {
     let bytes = content.as_bytes();
     let starts = line_starts(content);
@@ -280,6 +318,18 @@ mod tests {
         assert_eq!(f.entries[2].key, "DEBUG");
         assert_eq!(f.entries[2].value, "true");
         assert_eq!(f.entries[3].value, "");
+    }
+
+    #[test]
+    fn parses_commented_alternatives() {
+        let alts = parse_alternatives(
+            "PORT=3000\n# DATABASE_URL=postgres://user:pass@localhost/db\n#export DEBUG=true\n# just a note\n#KEY=\n",
+        );
+        let keys: Vec<&str> = alts.iter().map(|a| a.key.as_str()).collect();
+        assert_eq!(keys, vec!["DATABASE_URL", "DEBUG", "KEY"]);
+        assert_eq!(alts[0].value, "postgres://user:pass@localhost/db");
+        assert_eq!(alts[0].line, 2);
+        assert_eq!(alts[0].column, 3);
     }
 
     #[test]

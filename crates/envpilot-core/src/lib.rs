@@ -130,6 +130,8 @@ struct Ctx {
     interp_vars: BTreeSet<String>,
     /// Interpolations without a default, which therefore must be declared.
     interp_required: BTreeSet<String>,
+    /// Compose pass-through environment entries (no literal value) require a local value.
+    compose_required_vars: BTreeSet<String>,
     /// Variables with at least one non-optional code read.
     required_read_vars: BTreeSet<String>,
     /// Build step: was the configuration readable at all?
@@ -492,8 +494,8 @@ impl Ctx {
                 .iter()
                 .filter(|(name, a)| {
                     let used = self.required_read_vars.contains(*name)
-                        || a.report.presence.compose
-                        || self.interp_vars.contains(*name)
+                        || self.compose_required_vars.contains(*name)
+                        || self.interp_required.contains(*name)
                         || self.ci.usages.contains(*name)
                         || self.config.required.contains(*name)
                         || self.config.types.contains_key(*name);
@@ -831,6 +833,12 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
             }
             acc.items.push((occ, Some(entry.value.clone())));
         }
+        if src.role == "example" {
+            for alt in &src.commented {
+                let acc = new_acc(&mut vars, &alt.key);
+                acc.report.presence.example = true;
+            }
+        }
     }
 
     // Compose declarations.
@@ -860,6 +868,12 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         let acc = new_acc(&mut vars, &d.var);
         acc.report.presence.compose = true;
         acc.items.push((occ, raw));
+    }
+    let mut compose_required_vars: BTreeSet<String> = BTreeSet::new();
+    for d in &compose.decls {
+        if d.reference {
+            compose_required_vars.insert(d.var.clone());
+        }
     }
 
     // Dockerfile ARG / ENV declarations.
@@ -1094,6 +1108,7 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         findings: Vec::new(),
         interp_vars,
         interp_required,
+        compose_required_vars,
         required_read_vars,
         local_paths,
     };
