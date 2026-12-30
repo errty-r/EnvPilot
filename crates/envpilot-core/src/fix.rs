@@ -215,26 +215,6 @@ pub fn build_fixes(
                     ))
                 })
             }
-            "unused-example" => sources.example_path.as_ref().and_then(|path| {
-                let src = sources.dotenv.iter().find(|s| &s.rel == path)?;
-                let entry = src.parsed.entries.iter().find(|e| e.key == var)?;
-                let edit = TextEdit {
-                    start: entry.line_start,
-                    end: entry.line_end,
-                    new_text: String::new(),
-                };
-                Some((
-                    make_fix(
-                        &finding.rule,
-                        format!("Remove unused `{var}` from {path}"),
-                        path,
-                        Some(entry.line),
-                        "review",
-                        vec![edit],
-                    ),
-                    true,
-                ))
-            }),
             _ => None,
         };
         if let Some((fix, attach)) = built {

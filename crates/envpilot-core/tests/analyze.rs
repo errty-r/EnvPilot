@@ -125,22 +125,35 @@ console.log(port, api, db, env, missing);
         .iter()
         .filter_map(|f| f.fix_id.clone())
         .collect();
-    assert!(result.fixes.len() >= 3, "{:?}", result.fixes);
+    assert!(result.fixes.len() >= 2, "{:?}", result.fixes);
+    assert!(
+        result.fixes.iter().all(|fix| fix.rule != "unused-example"),
+        "{:?}",
+        result.fixes
+    );
     let outcome = apply_fixes(root, &result, &fix_ids, true);
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
-    assert!(outcome.applied >= 3);
+    assert!(outcome.applied >= 2);
     assert!(outcome.backup_dir.is_some());
 
     let example = fs::read_to_string(root.join(".env.example")).unwrap();
     assert!(example.contains("MISSING_VAR=\n"), "{example}");
-    assert!(!example.contains("UNUSED_KEY"), "{example}");
+    assert!(example.contains("UNUSED_KEY=123"), "{example}");
+    assert!(
+        result
+            .findings
+            .iter()
+            .filter(|f| f.rule == "unused-example")
+            .all(|f| f.fix_id.is_none())
+    );
     let local = fs::read_to_string(root.join(".env.local")).unwrap();
     assert!(local.contains("NODE_ENV=development\n"), "{local}");
     assert!(!local.contains("UNUSED_KEY"), "{local}");
 
     // Re-analysis after applying fixes: the fixed findings are gone.
     let after = analyze_project(root);
-    assert!(rules_for(&after, "unused-example").is_empty());
+    assert_eq!(rules_for(&after, "unused-example").len(), 1);
+    assert!(rules_for(&after, "unused-example")[0].fix_id.is_none());
     assert!(rules_for(&after, "missing-example").is_empty());
     // Now that MISSING_VAR is declared in the example, the next step is setting it locally.
     let next_local: Vec<&str> = rules_for(&after, "missing-local")
