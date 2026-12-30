@@ -13,14 +13,14 @@ data. Adding a rule touches 3–5 files.
 
 Check what is already collected before writing parsers:
 
-| Data | Where it comes from |
-|---|---|
-| Per-variable occurrences, reads, presence | `self.vars: BTreeMap<String, Acc>` |
-| Dotenv files, raw entries, byte spans, errors | `self.sources.dotenv` (`DotenvSource`) |
+| Data                                           | Where it comes from                               |
+| ---------------------------------------------- | ------------------------------------------------- |
+| Per-variable occurrences, reads, presence      | `self.vars: BTreeMap<String, Acc>`                |
+| Dotenv files, raw entries, byte spans, errors  | `self.sources.dotenv` (`DotenvSource`)            |
 | Compose declarations / `${VAR}` interpolations | `self.vars` + `self.interp` (also `self.compose`) |
-| CI declarations / `$VAR` usages | `self.vars` + `self.ci.decls`, `self.ci.usages` |
-| Code reads, dynamic access | `self.vars[*].report.reads`, `self.code.dynamic` |
-| Git view | `self.git.is_committable(root, rel_path)` |
+| CI declarations / `$VAR` usages                | `self.vars` + `self.ci.decls`, `self.ci.usages`   |
+| Code reads, dynamic access                     | `self.vars[*].report.reads`, `self.code.dynamic`  |
+| Git view                                       | `self.git.is_committable(root, rel_path)`         |
 
 `Acc.items` keeps `(Occurrence, Option<raw value>)` in sync. The raw value is the
 unmasked literal and is only used inside Rust; never copy it into a finding message
@@ -56,6 +56,7 @@ self.push(
 overrides from `envpilot.json`. Do not duplicate that logic.
 
 Guidelines:
+
 - One finding per real problem, not per file when the problem is project-wide.
 - Message explains the problem and names the variable in backticks.
 - Hint is an actionable next step (can mention CI secrets, `.gitignore`, config).

@@ -19,13 +19,16 @@ required): a CLI, a full-screen TUI dashboard and the engine binary.
 
 ## Highlights
 
-- **One source of truth, every source checked** — dotenv files, JS/TS (via `oxc`), Python,
-  Go, Rust, C#, Dockerfiles, Docker Compose, GitHub Actions and GitLab CI.
+- **One source of truth, every source checked** — dotenv files, JS/TS (via `oxc`,
+  including Zod env schemas), Python, Go, Rust, C#/ASP.NET Core `IConfiguration`,
+  Dockerfiles, Docker Compose, GitHub Actions and GitLab CI.
+- **Workspace-aware** — discovers nested projects, Compose files and CI inside
+  multi-repository workspace roots even when the root itself is not a git repository.
 - **16 focused rules** — missing keys, unused keys, missing CI variables, invalid values,
   weak/default secrets, public client-side secrets, Compose interpolation, CI debug flags
   and more.
-- **Reviewable fixes** — automatic edits with previews, atomic writes and backups outside
-  the project; safe vs. review-only fixes.
+- **Reviewable fixes** — additive automatic edits with previews, atomic writes and
+  backups outside the project; keys are never auto-removed from `.env.example`.
 - **Single-screen TUI** — dense multi-pane dashboard with live filtering/search, themes,
   rounded/straight borders and transparent backgrounds.
 - **Built for CI** — `--changed-only`, baselines, SARIF/GitHub/JSON output, exit-code
@@ -247,6 +250,20 @@ and the Settings overlay in the TUI previews changes live (`s` saves).
 | `dynamic-access` | info | code | Code uses computed `process.env[...]` access. |
 
 Run `envpilot explain <rule>` for details and `envpilot rules` for the live catalog.
+
+`unused-example` findings intentionally have no automatic fix: deleting a key from
+`.env.example` can be destructive when usage is indirect (dynamic access, validation
+schemas, Compose bindings). Remove or ignore such keys manually after review.
+
+### Workspaces and monorepos
+
+Run `envpilot check <workspace-root>` from a directory that is not itself a git
+repository: config discovery walks nested services (skipping `exclude` prefixes),
+finds their `.env*`, Compose, Dockerfile and CI files, and `--changed-only` unions
+changes from nested git repositories. Compose files in sibling directories/repos
+are included when they are under the workspace root, and C# `GetSection("Booking")`
+binds `Booking__*` variables. Fixes resolve the nearest nested `.env.example` /
+local env file instead of always targeting the root.
 
 ---
 

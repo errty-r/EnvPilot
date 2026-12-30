@@ -31,7 +31,7 @@ scripts/install.sh        Downloads, verifies (SHA256) and installs a release
 README.md / LICENSE       User documentation and MIT license
 .github/workflows/release.yml  Tag-triggered release builds (Linux/macOS/Windows)
 fixtures/                 Small example projects used by tests and manual checks
-.opencode/skills/         Project skills: dev workflow, adding rules, evolving protocol
+.skills/                  Project skills: dev workflow, adding rules, protocol, releases
 .oxlintrc.json            oxlint config (dev-only linter)
 .oxfmtrc.json             oxfmt config (dev-only formatter)
 .bun-version              Pinned Bun toolchain version (1.5.0)
@@ -139,6 +139,10 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 - Rules are applied inside `Ctx::run_rules` (`src/lib.rs`). Each finding goes through
   `Ctx::push`, which applies `ignore` and `severity` overrides from config.
 - Fixes are generated in `src/fix.rs` from finding rules and attached via `fix_id`.
+  `unused-example` deliberately has **no** automatic fix: removing a key from
+  `.env.example` is destructive and can delete variables used indirectly
+  (dynamic access, validation schemas, cross-service Compose); fixes only append
+  missing keys to the nearest project's example/local file.
 - Engine (`src/main.rs`) exposes NDJSON JSON-RPC: `initialize`, `analyze`,
   `fix.apply`, `rules.list`, `rule.ignore`, `doctor`, `env.diff`, `env.sync`,
   `env.generate`, `watch.start`, `watch.stop`, `shutdown`; watcher pushes
@@ -167,17 +171,31 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   only missing keys with `--write`; `generate` previews missing `.env.example` keys
   (code/Compose/config `required`/`types`) and appends `KEY=` lines with `--write`;
   `doctor` reports structured project health checks and exits `1` on errors.
+- Workspace discovery (`scanner::discover_config_sources(root, exclude)`) walks
+  nested projects from the root, so a non-git workspace containing microservice
+  repos still finds their `.env*`, Compose, Dockerfile, GitHub workflow and GitLab
+  CI files (paths stay root-relative; `exclude` prefixes are skipped). `GitInfo`
+  also falls back to nested git repositories when the root itself is not a repo,
+  and `check --changed-only` unions changes from nested repositories. Fixes pick
+  the nearest nested example/local env file instead of always the root one.
 - Code scanning (`src/code.rs`) parses JS/TS with `oxc` only files whose content
-  contains an env marker (cheap prefilter). Python, Go, Rust and C# are scanned by
-  focused regex scanners in `src/languages.rs` (`os.environ`/`os.getenv`,
-  `os.Getenv`/`os.LookupEnv`, `env::var`, `Environment.GetEnvironmentVariable`).
+  contains an env marker (cheap prefilter). Zod env schemas (`z.object` /
+  `z.strictObject` / `z.looseObject` in env/config-oriented files or variables)
+  count their SCREAMING_SNAKE keys as reads with `.optional()`/`.default()` marking
+  optional reads. Python, Go, Rust and C# are scanned by focused regex scanners in
+  `src/languages.rs` (`os.environ`/`os.getenv`, `os.Getenv`/`os.LookupEnv`,
+  `env::var`, `Environment.GetEnvironmentVariable`). C# additionally understands
+  ASP.NET Core `IConfiguration` (`Configuration["Section:Key"]`, `GetValue<T>`,
+  `GetConnectionString`, `GetSection`/`GetRequiredSection`): `:` maps to `__`, and
+  a section prefix binds every matching `Prefix__*` env variable.
   Reads carry an `optional` flag (fallback `??`/`||`, destructuring defaults,
   `.get`/`LookupEnv`/`.unwrap_or`/`??`) and JS/Python/Go/Rust/C# produce type hints
   (`Number`/`Boolean`/comparisons/`int()`/`strconv`/`.parse::<T>()`/`int.Parse`).
   Optional-only reads do not trigger missing-example/local/ci. Type priority:
   config → code hint → name/value inference. Per-file results (reads, dynamic,
-  hints) are cached by mtime+size in `~/.cache/envpilot/<hash>/code-cache.json`;
-  bump `CACHE_VERSION` when extraction changes.
+  hints, sections) are cached by mtime+size in
+  `~/.cache/envpilot/<hash>/code-cache.json`; bump `CACHE_VERSION` when extraction
+  changes.
 - Other sources: Dockerfiles (`src/dockerfile.rs`, `ARG`/`ENV`, presence.dockerfile),
   GitHub `on.workflow_call.secrets` (CI-provided), GitLab `include: local`
   followed recursively in `scanner::scan_ci_sources`. `public-secret` flags
@@ -299,7 +317,7 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 
 ## Adding an analysis rule
 
-Follow `.opencode/skills/add-analysis-rule/SKILL.md`. In short: collect data in the
+Follow `.skills/add-analysis-rule/SKILL.md`. In short: collect data in the
 existing parsers, emit a finding via `ctx.push(...)` in `run_rules`, add a fix in
 `fix.rs` only if a safe deterministic edit exists, add an integration test in
 `crates/envpilot-core/tests/analyze.rs`, and document the new config knob if needed.

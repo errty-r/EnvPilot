@@ -157,6 +157,12 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   Delete that file or bump `CACHE_VERSION` in `crates/envpilot-core/src/scanner.rs`
   after changing extraction logic.
 - Fix backups are written under `~/.cache/envpilot/<hash>/backups/<timestamp>/`.
+  `unused-example` intentionally has no automatic fix; never reintroduce deletion
+  fixes for `.env.example` keys.
+- Workspace roots that are not git repositories are supported: config discovery is
+  recursive and `--changed-only` unions changed files from nested git repositories.
+- Code extraction changes require bumping `CACHE_VERSION` in `scanner.rs`; C#
+  `IConfiguration` sections are stored separately and bound to `Prefix__*` vars.
 - `fixtures/basic/.env.local` is intentionally committed (negated in root
   `.gitignore`) and is used by both Rust and TS tests. Do not mutate fixtures in
   tests — copy them to a temp directory first.
@@ -170,5 +176,5 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
    copy when applying fixes) and check the rendered output. For TUI changes also
    smoke-test `--theme <id>`, `--no-background` and `--border straight` under
    `script`, and run the headless UI tests (`bun test packages/tui`).
-5. Docs: update `AGENTS.md` and the relevant `.opencode/skills/*/SKILL.md` when you
+5. Docs: update `AGENTS.md` and the relevant `.skills/*/SKILL.md` when you
    add config keys, commands, keys or invariants.
