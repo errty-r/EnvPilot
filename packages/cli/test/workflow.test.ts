@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -246,6 +247,8 @@ describe("shell completions", () => {
     expect(bash.stdout).toContain("_envpilot()");
     expect(bash.stdout).toContain("complete -F _envpilot envpilot");
     expect(bash.stdout).toContain("--changed-only");
+    expect(bash.stdout).toContain("generate");
+    expect(bash.stdout).toContain("doctor");
 
     const zsh = await run(["completions", "zsh"]);
     expect(zsh.code).toBe(0);
@@ -260,6 +263,74 @@ describe("shell completions", () => {
     const bad = await run(["completions", "powershell"]);
     expect(bad.code).toBe(2);
     expect(bad.stderr).toContain('unknown shell "powershell"');
+  });
+});
+
+describe("generate and doctor", () => {
+  test("generate previews missing keys and writes empty values with a backup", async () => {
+    const temp = copyFixture();
+    writeFileSync(join(temp, "envpilot.toml"), 'required = ["EXTRA_REQUIRED"]\n');
+    const examplePath = join(temp, ".env.example");
+    const before = readFileSync(examplePath, "utf8");
+
+    const preview = await run(["generate", temp]);
+    expect(preview.code).toBe(0);
+    expect(preview.stdout).toContain("2 keys missing from .env.example");
+    expect(preview.stdout).toContain("+ MISSING_VAR=");
+    expect(preview.stdout).toContain("+ EXTRA_REQUIRED=");
+    expect(readFileSync(examplePath, "utf8")).toBe(before);
+
+    const applied = await run(["generate", temp, "--write"]);
+    expect(applied.code).toBe(0);
+    expect(applied.stdout).toContain("Added 2 keys to .env.example");
+    expect(applied.stdout).toContain("EXTRA_REQUIRED, MISSING_VAR");
+    expect(applied.stdout).toContain("Backup:");
+    const after = readFileSync(examplePath, "utf8");
+    expect(after).toContain("EXTRA_REQUIRED=\n");
+    expect(after).toContain("MISSING_VAR=\n");
+    const backupDir = applied.stdout
+      .split("\n")
+      .find((line) => line.startsWith("Backup:"))!
+      .slice("Backup:".length)
+      .trim();
+    expect(readFileSync(join(backupDir, ".env.example"), "utf8")).toBe(before);
+
+    const again = await run(["generate", temp]);
+    expect(again.code).toBe(0);
+    expect(again.stdout).toContain("No missing keys");
+    const json = await run(["generate", temp, "--json"]);
+    expect(JSON.parse(json.stdout).generation.keys).toEqual([]);
+  });
+
+  test("doctor reports healthy projects, warnings and config errors", async () => {
+    const clean = tempDir("envpilot-doctor-");
+    writeFileSync(join(clean, ".env.example"), "PORT=3000\n");
+    writeFileSync(join(clean, ".env.local"), "PORT=3000\n");
+    mkdirSync(join(clean, "src"));
+    writeFileSync(join(clean, "src", "app.ts"), "console.log(process.env.PORT);\n");
+    const healthy = await run(["doctor", clean]);
+    expect(healthy.code).toBe(0);
+    expect(healthy.stdout).toContain("Engine");
+    expect(healthy.stdout).toContain("Project config");
+    expect(healthy.stdout).toContain("No blocking issues found");
+    const healthyJson = await run(["doctor", clean, "--json"]);
+    expect(healthyJson.code).toBe(0);
+    const parsed = JSON.parse(healthyJson.stdout);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.checks.map((check: { id: string }) => check.id)).toContain("analysis");
+
+    const broken = copyFixture();
+    writeFileSync(join(broken, "envpilot.toml"), "required = [\n");
+    const invalid = await run(["doctor", broken, "--no-color"]);
+    expect(invalid.code).toBe(1);
+    expect(invalid.stdout).toContain("Project config");
+    expect(invalid.stdout).toContain("invalid envpilot.toml");
+    const invalidJson = await run(["doctor", broken, "--json"]);
+    expect(invalidJson.code).toBe(1);
+    const invalidParsed = JSON.parse(invalidJson.stdout);
+    expect(invalidParsed.ok).toBe(false);
+    const configCheck = invalidParsed.checks.find((check: { id: string }) => check.id === "config");
+    expect(configCheck.status).toBe("error");
   });
 });
 

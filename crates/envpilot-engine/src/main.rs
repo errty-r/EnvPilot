@@ -2,8 +2,10 @@
 //! either as one-shot JSON (`analyze`) or over an NDJSON JSON-RPC session (`serve`).
 
 use envpilot_core::analyze_project;
+use envpilot_core::doctor::run_doctor;
 use envpilot_core::envfiles::{diff_env_files, sync_env_files};
 use envpilot_core::fix::apply_fixes;
+use envpilot_core::generate::generate_env_example;
 use envpilot_core::model::PROTOCOL_VERSION;
 use envpilot_core::rules::all_rules;
 use envpilot_core::suppress::add_ignore;
@@ -186,6 +188,36 @@ impl Server {
                 let result = sync_env_files(Path::new(source), Path::new(target), write)
                     .map_err(|e| (-32000, e))?;
                 serde_json::to_value(result).map_err(|e| (-32000, e.to_string()))
+            }
+            "doctor" => {
+                let root = root_from_params(params);
+                if !root.is_dir() {
+                    return Err((
+                        -32000,
+                        format!("project root does not exist: {}", root.display()),
+                    ));
+                }
+                let result = run_doctor(&root).map_err(|e| (-32000, e))?;
+                serde_json::to_value(result).map_err(|e| (-32000, e.to_string()))
+            }
+            "env.generate" => {
+                let root = root_from_params(params);
+                if !root.is_dir() {
+                    return Err((
+                        -32000,
+                        format!("project root does not exist: {}", root.display()),
+                    ));
+                }
+                let write = params
+                    .get("write")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let generation = generate_env_example(&root, write).map_err(|e| (-32000, e))?;
+                let result = analyze_project(&root);
+                let generation =
+                    serde_json::to_value(generation).map_err(|e| (-32000, e.to_string()))?;
+                let result = serde_json::to_value(result).map_err(|e| (-32000, e.to_string()))?;
+                Ok(json!({ "generation": generation, "result": result }))
             }
             "rule.ignore" => {
                 let root = root_from_params(params);

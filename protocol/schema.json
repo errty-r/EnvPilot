@@ -211,6 +211,50 @@
         "backupDir": { "type": "string" }
       },
       "additionalProperties": false
+    },
+    "EnvGenerateResult": {
+      "type": "object",
+      "required": ["target", "keys", "written"],
+      "properties": {
+        "target": { "type": "string", "examples": [".env.example"] },
+        "keys": { "type": "array", "items": { "type": "string" } },
+        "written": { "type": "boolean" },
+        "backupDir": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "GenerateApplyResult": {
+      "type": "object",
+      "required": ["generation", "result"],
+      "properties": {
+        "generation": { "$ref": "#/$defs/EnvGenerateResult" },
+        "result": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "DoctorCheck": {
+      "type": "object",
+      "required": ["id", "label", "status", "message"],
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "status": { "enum": ["ok", "info", "warning", "error"] },
+        "message": { "type": "string" },
+        "hint": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "DoctorResult": {
+      "type": "object",
+      "required": ["root", "engineVersion", "protocolVersion", "ok", "checks"],
+      "properties": {
+        "root": { "type": "string" },
+        "engineVersion": { "type": "string" },
+        "protocolVersion": { "type": "integer", "minimum": 1 },
+        "ok": { "type": "boolean" },
+        "checks": { "type": "array", "items": { "$ref": "#/$defs/DoctorCheck" } }
+      },
+      "additionalProperties": false
     }
   }
 }

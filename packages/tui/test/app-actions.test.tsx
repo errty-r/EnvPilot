@@ -78,6 +78,56 @@ describe("fixes and context actions", () => {
     expect(frame).toContain("Nothing to open here");
   });
 
+  test("project doctor is available from the palette and shows diagnostics", async () => {
+    const { setup } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey(":");
+    await waitForText(setup, "Command palette");
+    await setup.mockInput.typeText("doctor");
+    await waitForText(setup, "Run project doctor");
+    setup.mockInput.pressEnter();
+    const doctor = await waitForText(setup, "Project doctor");
+    expect(doctor).toContain("Project configuration looks healthy");
+    expect(doctor).toContain("envpilot-engine v0.1.0");
+    expect(doctor).toContain("0 errors, 0 warnings, 0 infos");
+    setup.mockInput.pressEscape();
+    await waitForText(setup, "Source coverage");
+    expect(setup.captureCharFrame()).not.toContain("Project doctor");
+  });
+
+  test("generate previews additions and writes after confirmation", async () => {
+    const { setup, fake } = await renderApp();
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey(":");
+    await waitForText(setup, "Command palette");
+    await setup.mockInput.typeText("preview .env.example");
+    await waitForText(setup, "Preview .env.example additions");
+    setup.mockInput.pressEnter();
+    const preview = await waitForText(setup, "Generate · .env.example");
+    expect(preview).toContain("MISSING_VAR=");
+    expect(preview).toContain("Preview only.");
+    expect(fake.generationCalls).toEqual([{ root: fixtureRoot, write: false }]);
+    setup.mockInput.pressEscape();
+    await waitForText(setup, "Source coverage");
+
+    setup.mockInput.pressKey(":");
+    await waitForText(setup, "Command palette");
+    await setup.mockInput.typeText("add missing keys");
+    await waitForText(setup, "Add missing keys to .env.example");
+    setup.mockInput.pressEnter();
+    const confirm = await waitForText(setup, "[y] Add");
+    expect(confirm).toContain("Generate · .env.example");
+    expect(confirm).toContain("MISSING_VAR=");
+    setup.mockInput.pressKey("y");
+    const applied = await waitForText(setup, "Added 1 key to .env.example");
+    expect(applied).toContain("backup created");
+    expect(fake.generationCalls).toEqual([
+      { root: fixtureRoot, write: false },
+      { root: fixtureRoot, write: false },
+      { root: fixtureRoot, write: true },
+    ]);
+  });
+
   test("designed empty state when there are no findings", async () => {
     const empty = { ...buildResult([], []), variables: [], files: [] };
     const { setup } = await renderApp({ result: empty });

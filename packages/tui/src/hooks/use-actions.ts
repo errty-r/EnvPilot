@@ -8,13 +8,16 @@ import type { Notice } from "../components";
 import { buildCommands } from "../app/commands";
 import type { AppCommand, Overlay } from "../app/types";
 import {
+  buildDoctorDetail,
   buildFindingDetail,
+  buildGenerateDetail,
   buildRuleHelpDetail,
   buildVariableDetail,
   type Seg,
 } from "../lib/detail";
 import { buildEditorCommand } from "../lib/editor";
 import { ruleInfoFor } from "../lib/rules";
+import { pluralize } from "../lib/text";
 import { filterPalette } from "../lib/views";
 import type { AppearanceState } from "./use-appearance";
 import type { DashboardState } from "./use-dashboard";
@@ -323,6 +326,95 @@ export function useAppActions({
     }
   };
 
+  const runDoctor = async () => {
+    setNotice({ text: "Running doctor…", tone: "info" });
+    try {
+      const report = await client.doctor(root);
+      setNotice(null);
+      setOverlay({
+        kind: "details",
+        title: "Project doctor",
+        lines: buildDoctorDetail(report, Math.max(24, width - 4), C),
+      });
+    } catch (err) {
+      setBad(`Doctor failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const previewGenerate = async () => {
+    setNotice({ text: "Checking .env.example…", tone: "info" });
+    try {
+      const response = await client.generateExample(root, false);
+      const { generation } = response;
+      if (generation.keys.length === 0) {
+        setGood(`No missing keys — ${generation.target} is up to date`);
+        return;
+      }
+      setNotice(null);
+      setOverlay({
+        kind: "details",
+        title: `Generate · ${generation.target}`,
+        lines: buildGenerateDetail(
+          generation.target,
+          generation.keys,
+          Math.max(24, width - 4),
+          C,
+          "preview",
+        ),
+      });
+    } catch (err) {
+      setBad(`Generate failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const openGenerateDialog = async () => {
+    setNotice({ text: "Checking .env.example…", tone: "info" });
+    try {
+      const response = await client.generateExample(root, false);
+      const { generation } = response;
+      if (generation.keys.length === 0) {
+        setGood(`No missing keys — ${generation.target} is up to date`);
+        return;
+      }
+      setResult(response.result);
+      setNotice(null);
+      setOverlay({
+        kind: "generate",
+        target: generation.target,
+        keys: generation.keys,
+        busy: false,
+        base: response.result,
+      });
+    } catch (err) {
+      setBad(`Generate failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const applyGenerateDialog = async () => {
+    if (overlay?.kind !== "generate" || overlay.busy) return;
+    const current = overlay;
+    setOverlay({ ...current, busy: true, error: undefined });
+    try {
+      const response = await client.generateExample(root, true);
+      const { generation } = response;
+      setResult(response.result);
+      setOverlay(null);
+      if (generation.keys.length === 0) {
+        setGood(`${generation.target} is already up to date`);
+      } else {
+        setGood(
+          `Added ${pluralize(generation.keys.length, "key")} to ${generation.target}${generation.backupDir ? " · backup created" : ""}`,
+        );
+      }
+    } catch (err) {
+      setOverlay({
+        ...current,
+        busy: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
   const openSettings = () => {
     setNotice(null);
     setOverlay({
@@ -376,6 +468,13 @@ export function useAppActions({
         text: "Files changed — selected fixes are no longer available",
         tone: "warning",
       });
+    } else if (overlay.kind === "generate" && overlay.base !== result) {
+      // oxlint-disable-next-line react/set-state-in-effect
+      setOverlay(null);
+      setNotice({
+        text: "Files changed — review the .env.example additions again",
+        tone: "warning",
+      });
     }
   }, [overlay, result, setNotice]);
 
@@ -403,6 +502,18 @@ export function useAppActions({
         },
         openShortcuts: () => setOverlay({ kind: "help" }),
         openRuleHelp,
+        openDoctor: () => {
+          setOverlay(null);
+          void runDoctor();
+        },
+        previewGenerate: () => {
+          setOverlay(null);
+          void previewGenerate();
+        },
+        openGenerateDialog: () => {
+          setOverlay(null);
+          void openGenerateDialog();
+        },
         ignoreSelected: () => {
           setOverlay(null);
           void ignoreSelected();
@@ -456,10 +567,33 @@ export function useAppActions({
         ]
       : null;
 
+  const generateLines: Seg[][] | null =
+    overlay?.kind === "generate"
+      ? [
+          ...buildGenerateDetail(
+            overlay.target,
+            overlay.keys,
+            Math.max(24, width - 4),
+            C,
+            "confirm",
+          ),
+          [],
+          overlay.busy
+            ? [{ text: "Writing…", color: C.yellow }]
+            : [
+                { text: "[y]", color: C.green },
+                { text: " Add   ", color: C.text },
+                { text: "[n]", color: C.red },
+                { text: " Cancel", color: C.text },
+              ],
+        ]
+      : null;
+
   return {
     overlay,
     setOverlay,
     fixLines,
+    generateLines,
     commands,
     paletteCommands,
     toggleBackground,
@@ -468,6 +602,7 @@ export function useAppActions({
     refresh,
     openPrimaryAction,
     applyFixDialog,
+    applyGenerateDialog,
     openBulkApply,
     applyBulk,
     toggleSelectFix,

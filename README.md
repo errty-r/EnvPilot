@@ -30,8 +30,10 @@ required): a CLI, a full-screen TUI dashboard and the engine binary.
   rounded/straight borders and transparent backgrounds.
 - **Built for CI** — `--changed-only`, baselines, SARIF/GitHub/JSON output, exit-code
   control, pre-commit hook and shell completions.
-- **Env file tooling** — `diff` two dotenv files with secret masking, and `sync` missing
-  keys safely (preview by default).
+- **Env file tooling** — `diff` two dotenv files with secret masking, `sync` missing
+  keys safely and `generate` `.env.example` additions (preview by default, backups on write).
+- **Project doctor** — `envpilot doctor` checks the engine, config, git, env files and
+  current analysis; also available from the TUI command palette.
 
 ---
 
@@ -133,6 +135,10 @@ envpilot diff .env.example .env.local # changed/missing keys, secrets masked
 envpilot sync .                       # preview missing keys (.env.example -> .env.local)
 envpilot sync . --write               # append them (with backup)
 envpilot sync . --from .env.local --to .env.example --write   # values are never copied into example files
+
+envpilot generate .                   # preview missing keys for .env.example (empty values)
+envpilot generate . --write           # append them atomically with a backup
+envpilot doctor .                     # project, config, git, env-file and analysis checks
 ```
 
 Configure and explore:
@@ -157,6 +163,8 @@ envpilot completions bash > envpilot.bash   # bash | zsh | fish
 | `envpilot [tui] [path]` | Open the TUI (default command in a TTY; prints help otherwise). |
 | `envpilot check [path]` | Analyze the project. Options: `-f, --format <pretty\|json\|github\|sarif>`, `--fail-on <error\|warning\|info\|never>`, `--changed-only`, `--base <ref>`, `--baseline <file>`, `--update-baseline`, `--no-color`. |
 | `envpilot fix [path]` | Preview/apply automatic fixes: `--write`, `--safe`, `--json`, `--no-color`. |
+| `envpilot generate [path]` | Preview/add missing `.env.example` keys from code, Compose and config `required`/`types`: `--write`, `--json`, `--no-color`. New lines are `KEY=` (values are never copied). |
+| `envpilot doctor [path]` | Check engine, project config, git, `.env.example`, local env files and analysis: `--json`, `--no-color`. Exits `1` when a check reports an error. |
 | `envpilot diff <left> <right>` | Compare two dotenv files; secret values are masked; exits `1` when they differ. |
 | `envpilot sync [path]` | Preview/append keys missing from the target: `--from <file>` (default `.env.example`), `--to <file>` (default `.env.local`), `--write`, `--json`. |
 | `envpilot rules` | List rules: `--category <category>`, `--json`, `--no-color`. |
@@ -254,7 +262,7 @@ Run `envpilot explain <rule>` for details and `envpilot rules` for the live cata
 | `Space` / `a` | Select a finding's fix / apply selected or all safe fixes. |
 | `i` | Ignore the selected finding (`rule:VAR`) or rule. |
 | `e` | Open the selected file and line in `$EDITOR`. |
-| `:` or `Ctrl+P` | Command palette (includes rule help). |
+| `:` or `Ctrl+P` | Command palette (rule help, project doctor, `.env.example` generate preview/write). |
 | `?` or `F1` | Keyboard shortcuts. |
 | `t` / `b` / `s` | Next theme / toggle background / toggle border style. |
 | `r` | Refresh analysis. |
@@ -314,7 +322,7 @@ bun run version:set 0.2.0             # bump all versions from Cargo.toml
 
 ```text
 crates/envpilot-core/     Rust library: parsers, scanners, rules, fixes, env files
-crates/envpilot-engine/   JSON-RPC engine binary (analyze, fix, rules, env.diff/env.sync)
+crates/envpilot-engine/   JSON-RPC engine binary (analyze, fix, rules, doctor, env.diff/sync/generate)
 protocol/schema.json      Source of truth for the engine protocol (v1)
 packages/config/          themes, terminal palette derivation, user TOML config
 packages/engine/          TypeScript client + protocol types

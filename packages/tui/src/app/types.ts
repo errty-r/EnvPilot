@@ -1,5 +1,5 @@
 import type { UiConfig } from "@envpilot/config";
-import type { EngineClient, Severity } from "@envpilot/engine";
+import type { AnalysisResult, EngineClient, Severity } from "@envpilot/engine";
 import type { PaletteItem } from "../components";
 import type { Seg } from "../lib/detail";
 import { defaultSortMode, type DataPane } from "../lib/views";
@@ -12,6 +12,14 @@ export const MIN_HEIGHT = 24;
 export type Overlay =
   | { kind: "fix"; fixId: string; busy: boolean; error?: string }
   | { kind: "bulk"; ids: string[]; titles: string[]; busy: boolean; error?: string }
+  | {
+      kind: "generate";
+      target: string;
+      keys: string[];
+      busy: boolean;
+      error?: string;
+      base: AnalysisResult;
+    }
   | { kind: "details"; title: string; lines: Seg[][] }
   | { kind: "help" }
   | { kind: "palette"; query: string; index: number }

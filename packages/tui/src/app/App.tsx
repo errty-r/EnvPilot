@@ -82,7 +82,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   }
 
   const result = engine.result;
-  const { overlay, paletteCommands, fixLines } = actions;
+  const { overlay, paletteCommands, fixLines, generateLines } = actions;
   const mainHeight = Math.max(1, height - 4);
   const hints: KeyHint[] = footerHints(overlay, dashboard.searchOpen);
   const status =
@@ -167,6 +167,17 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
             borderValue={appearance.border}
             background={appearance.background}
             configPath={configPath}
+          />
+        </box>
+      ) : overlay?.kind === "generate" ? (
+        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
+          <DetailsPanel
+            colors={C}
+            fill={fill}
+            border={borderMode}
+            height={mainHeight}
+            title={`Generate · ${overlay.target}`}
+            lines={generateLines ?? []}
           />
         </box>
       ) : overlay?.kind === "details" ? (

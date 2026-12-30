@@ -150,7 +150,7 @@ fn format_value(value: &str) -> String {
     }
 }
 
-fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
+pub(crate) fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)
@@ -172,7 +172,7 @@ fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
     })
 }
 
-fn backup_existing(target: &Path, content: &str) -> Option<String> {
+pub(crate) fn backup_existing(target: &Path, content: &str) -> Option<String> {
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))

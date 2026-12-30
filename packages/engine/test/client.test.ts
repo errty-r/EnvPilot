@@ -131,6 +131,35 @@ describe("engine binary", () => {
     }
   });
 
+  test("runs doctor and generates missing example keys via RPC", async () => {
+    const temp = copyFixture();
+    const client = new EngineClient();
+    try {
+      await client.initialize();
+      const doctor = await client.doctor(temp);
+      expect(doctor.checks.some((check) => check.id === "engine")).toBe(true);
+      expect(doctor.checks.some((check) => check.id === "analysis")).toBe(true);
+
+      const before = readFileSync(join(temp, ".env.example"), "utf8");
+      const preview = await client.generateExample(temp, false);
+      expect(preview.generation.keys).toContain("MISSING_VAR");
+      expect(preview.generation.written).toBe(false);
+      expect(readFileSync(join(temp, ".env.example"), "utf8")).toBe(before);
+
+      const applied = await client.generateExample(temp, true);
+      expect(applied.generation.written).toBe(true);
+      expect(applied.generation.backupDir).toBeTruthy();
+      expect(readFileSync(join(temp, ".env.example"), "utf8")).toContain("MISSING_VAR=\n");
+      expect(
+        applied.result.findings.some(
+          (finding) => finding.rule === "missing-example" && finding.variable === "MISSING_VAR",
+        ),
+      ).toBe(false);
+    } finally {
+      client.close();
+    }
+  });
+
   test("ignores a rule for a variable and refreshes the analysis", async () => {
     const temp = copyFixture();
     writeFileSync(join(temp, "envpilot.toml"), "# keep this comment\nrequired = []\n");

@@ -5,6 +5,8 @@ export {
   analyzeOnce,
   applyFixesOnce,
   diffEnvOnce,
+  doctorOnce,
+  generateExampleOnce,
   rulesOnce,
   syncEnvOnce,
 } from "./client";

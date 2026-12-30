@@ -32,6 +32,23 @@ const COMMANDS: CommandDoc[] = [
     ],
   },
   {
+    name: "generate",
+    description: "preview or add missing keys to .env.example",
+    options: [
+      ["write", "append the missing keys"],
+      ["json", "print the result as JSON"],
+      ["no-color", "disable colored output"],
+    ],
+  },
+  {
+    name: "doctor",
+    description: "check the project and analysis environment",
+    options: [
+      ["json", "print the diagnostics as JSON"],
+      ["no-color", "disable colored output"],
+    ],
+  },
+  {
     name: "diff",
     description: "compare two dotenv files",
     options: [

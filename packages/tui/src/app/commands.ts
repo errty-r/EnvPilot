@@ -14,6 +14,9 @@ export interface CommandActions {
   applySelectedFixes: () => void;
   openShortcuts: () => void;
   openRuleHelp: () => void;
+  openDoctor: () => void;
+  previewGenerate: () => void;
+  openGenerateDialog: () => void;
   ignoreSelected: () => void;
   openInEditor: () => void;
   quit: () => void;
@@ -111,6 +114,27 @@ export function buildCommands(actions: CommandActions): AppCommand[] {
       keys: "",
       keywords: "docs explain rule",
       run: () => actions.openRuleHelp(),
+    },
+    {
+      id: "doctor",
+      label: "Run project doctor",
+      keys: "",
+      keywords: "doctor diagnose diagnostics health check status",
+      run: () => actions.openDoctor(),
+    },
+    {
+      id: "preview-generate",
+      label: "Preview .env.example additions",
+      keys: "",
+      keywords: "generate example env preview",
+      run: () => actions.previewGenerate(),
+    },
+    {
+      id: "generate",
+      label: "Add missing keys to .env.example",
+      keys: "",
+      keywords: "generate example env keys write missing",
+      run: () => actions.openGenerateDialog(),
     },
     {
       id: "ignore",

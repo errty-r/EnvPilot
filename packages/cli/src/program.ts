@@ -5,7 +5,9 @@ import { registerCheckCommand } from "./commands/check";
 import { registerCompletionsCommand } from "./commands/completions";
 import { registerConfigCommand } from "./commands/config";
 import { registerDiffCommand } from "./commands/diff";
+import { registerDoctorCommand } from "./commands/doctor";
 import { registerExplainCommand } from "./commands/explain";
+import { registerGenerateCommand } from "./commands/generate";
 import { registerFixCommand } from "./commands/fix";
 import { registerInitCommand } from "./commands/init";
 import { registerRulesCommand } from "./commands/rules";
@@ -23,6 +25,8 @@ export function createProgram(): Command {
 
   registerCheckCommand(program);
   registerFixCommand(program);
+  registerGenerateCommand(program);
+  registerDoctorCommand(program);
   registerDiffCommand(program);
   registerSyncCommand(program);
   registerRulesCommand(program);

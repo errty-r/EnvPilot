@@ -32,6 +32,9 @@ bun run packages/cli/src/index.ts check . --changed-only        # git diff + unt
 bun run packages/cli/src/index.ts check . --baseline .envpilot-baseline.json --update-baseline
 bun run packages/cli/src/index.ts diff .env.example .env.local  # secrets masked
 bun run packages/cli/src/index.ts sync . --write                # append missing keys
+bun run packages/cli/src/index.ts generate .                    # preview .env.example keys
+bun run packages/cli/src/index.ts generate . --write            # append KEY= lines
+bun run packages/cli/src/index.ts doctor .                      # health checks
 bun run packages/cli/src/index.ts rules --category security
 bun run packages/cli/src/index.ts explain missing-local
 bun run packages/cli/src/index.ts config validate .
@@ -93,8 +96,9 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
   `/` turns Filter into the active input (`Filter · search`, `Search: …▌`) and
   Status shows `Type to search…` or `Matches  N findings · N files · N variables ·
   N rules`. Overlays replace the old detail screens: `DetailsPanel` for
-  finding/variable details, fix confirmation and palette-triggered rule help;
-  `HelpPanel`, `PalettePanel`, `SettingsPanel`, `BulkFixPanel`. `?` and `F1` open
+  finding/variable details, fix/generate confirmations, project doctor and
+  palette-triggered rule help; `HelpPanel`, `PalettePanel`, `SettingsPanel`,
+  `BulkFixPanel`. `?` and `F1` open
   keyboard help from dashboard panes and detail overlays; rule help is only in the
   command palette (`Rule help for selection`, no key hint) as a regular details
   overlay. Footer has brand left, hints centered

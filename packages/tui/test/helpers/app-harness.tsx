@@ -3,10 +3,12 @@ import { resolve } from "node:path";
 import { testRender } from "@opentui/react/test-utils";
 import type {
   AnalysisResult,
+  DoctorResult,
   EngineClient,
   Finding,
   Fix,
   FixApplyResult,
+  GenerateApplyResult,
   IgnoreResult,
   RuleInfo,
   Summary,
@@ -178,9 +180,32 @@ export class FakeClient {
   result: AnalysisResult;
   applied: Array<{ root: string; ids: string[]; backup: boolean }> = [];
   ignored: Array<{ root: string; rule: string; variable?: string }> = [];
+  generationCalls: Array<{ root: string; write: boolean }> = [];
   watchers = new Set<(payload: unknown) => void>();
   analyzeError: Error | null = null;
   applyError: Error | null = null;
+  doctorError: Error | null = null;
+  generateError: Error | null = null;
+  doctorResult: DoctorResult = {
+    root: fixtureRoot,
+    engineVersion: "0.1.0",
+    protocolVersion: 1,
+    ok: true,
+    checks: [
+      {
+        id: "engine",
+        label: "Engine",
+        status: "ok",
+        message: "envpilot-engine v0.1.0 · protocol v1",
+      },
+      {
+        id: "analysis",
+        label: "Analysis",
+        status: "ok",
+        message: "0 errors, 0 warnings, 0 infos · 3 variables · 2 files",
+      },
+    ],
+  };
 
   constructor(result: AnalysisResult) {
     this.result = result;
@@ -234,6 +259,29 @@ export class FakeClient {
       added: true,
       result: next,
     };
+  };
+  doctor = async (): Promise<DoctorResult> => {
+    if (this.doctorError) throw this.doctorError;
+    return this.doctorResult;
+  };
+  generateExample = async (root: string, write = false): Promise<GenerateApplyResult> => {
+    this.generationCalls.push({ root, write });
+    if (this.generateError) throw this.generateError;
+    const generation = {
+      target: ".env.example",
+      keys: ["MISSING_VAR"],
+      written: write,
+      ...(write ? { backupDir: "/tmp/envpilot-backup" } : {}),
+    };
+    if (!write) return { generation, result: this.result };
+    const next = buildResult(
+      this.result.findings.filter(
+        (finding) => !(finding.rule === "missing-example" && finding.variable === "MISSING_VAR"),
+      ),
+      this.result.fixes,
+    );
+    this.result = next;
+    return { generation, result: next };
   };
   emit(result: AnalysisResult) {
     this.result = result;

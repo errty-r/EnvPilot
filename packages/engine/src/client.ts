@@ -2,9 +2,11 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface, type Interface } from "node:readline";
 import type {
   AnalysisResult,
+  DoctorResult,
   EnvDiffResult,
   EnvSyncResult,
   FixApplyResult,
+  GenerateApplyResult,
   IgnoreResult,
   InitializeResult,
   RuleInfo,
@@ -105,6 +107,16 @@ export class EngineClient {
 
   syncEnv(source: string, target: string, write = false): Promise<EnvSyncResult> {
     return this.request<EnvSyncResult>("env.sync", { source, target, write });
+  }
+
+  /** Diagnostics for the project and engine environment. */
+  doctor(root: string): Promise<DoctorResult> {
+    return this.request<DoctorResult>("doctor", { root });
+  }
+
+  /** Previews or writes missing `.env.example` keys (empty values only). */
+  generateExample(root: string, write = false): Promise<GenerateApplyResult> {
+    return this.request<GenerateApplyResult>("env.generate", { root, write });
   }
 
   startWatch(root: string): Promise<{ watching: boolean; root: string }> {
@@ -263,6 +275,31 @@ export async function syncEnvOnce(
   try {
     await client.initialize();
     return await client.syncEnv(source, target, write);
+  } finally {
+    client.close();
+  }
+}
+
+/** One-shot project doctor helper. */
+export async function doctorOnce(root: string): Promise<DoctorResult> {
+  const client = new EngineClient();
+  try {
+    await client.initialize();
+    return await client.doctor(root);
+  } finally {
+    client.close();
+  }
+}
+
+/** One-shot `.env.example` generation helper. */
+export async function generateExampleOnce(
+  root: string,
+  write = false,
+): Promise<GenerateApplyResult> {
+  const client = new EngineClient();
+  try {
+    await client.initialize();
+    return await client.generateExample(root, write);
   } finally {
     client.close();
   }

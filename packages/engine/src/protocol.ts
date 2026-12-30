@@ -176,3 +176,31 @@ export interface EnvSyncResult {
   written: boolean;
   backupDir?: string;
 }
+
+export interface EnvGenerateResult {
+  target: string;
+  keys: string[];
+  written: boolean;
+  backupDir?: string;
+}
+
+export interface GenerateApplyResult {
+  generation: EnvGenerateResult;
+  result: AnalysisResult;
+}
+
+export interface DoctorCheck {
+  id: string;
+  label: string;
+  status: "ok" | "info" | "warning" | "error";
+  message: string;
+  hint?: string;
+}
+
+export interface DoctorResult {
+  root: string;
+  engineVersion: string;
+  protocolVersion: number;
+  ok: boolean;
+  checks: DoctorCheck[];
+}

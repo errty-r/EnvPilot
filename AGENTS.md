@@ -68,6 +68,8 @@ bun run packages/cli/src/index.ts check . --baseline .envpilot-baseline.json
 bun run packages/cli/src/index.ts check . --baseline .envpilot-baseline.json --update-baseline
 bun run packages/cli/src/index.ts diff .env.example .env.local
 bun run packages/cli/src/index.ts sync . [--from .env.example] [--to .env.local] [--write]
+bun run packages/cli/src/index.ts generate [path] [--write] [--json]
+bun run packages/cli/src/index.ts doctor [path] [--json]
 bun run packages/cli/src/index.ts rules [--category security] [--json]
 bun run packages/cli/src/index.ts explain missing-local [--json]
 bun run packages/cli/src/index.ts config validate [path]
@@ -105,11 +107,13 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 ## Non-negotiable invariants
 
 - **Never modify project files implicitly.** The analyzer only reads. Project writes
-  happen only through explicit user actions: `fix.apply` (atomic replace + backup in
+  happen only through explicit user actions: `fix.apply`, `env.sync --write` and
+  `env.generate --write` (atomic replace + backup in
   `~/.cache/envpilot/<hash>/backups/<timestamp>/`) and `rule.ignore` (atomic
   `toml_edit` update of `envpilot.toml`, comments preserved, or legacy
-  `envpilot.json`). Saving TUI settings writes only the user config via
-  `@envpilot/config`'s `saveAppConfig` (atomic temp+rename).
+  `envpilot.json`). Preview is the default for `fix`, `sync` and `generate`; TUI
+  confirmations require an explicit `y`. Saving TUI settings writes only the user
+  config via `@envpilot/config`'s `saveAppConfig` (atomic temp+rename).
 - **Secrets never leak.** Values matching secret names/patterns are masked in
   `AnalysisResult` before it leaves Rust; raw values must not be added to messages,
   logs or protocol payloads. `envpilot init` is the only command that creates a
@@ -136,12 +140,14 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `Ctx::push`, which applies `ignore` and `severity` overrides from config.
 - Fixes are generated in `src/fix.rs` from finding rules and attached via `fix_id`.
 - Engine (`src/main.rs`) exposes NDJSON JSON-RPC: `initialize`, `analyze`,
-  `fix.apply`, `rules.list`, `rule.ignore`, `env.diff`, `env.sync`, `watch.start`,
-  `watch.stop`, `shutdown`; watcher pushes `analysis.updated` notifications.
-  `rules.list` serves `src/rules.rs` (TUI rule help, `envpilot rules`/`explain`);
-  `rule.ignore` uses `src/suppress.rs`; `env.diff`/`env.sync` use
-  `src/envfiles.rs` (secret-looking values are masked in diff results, and sync
-  never copies values into an example file; writes are atomic with a cache backup).
+  `fix.apply`, `rules.list`, `rule.ignore`, `doctor`, `env.diff`, `env.sync`,
+  `env.generate`, `watch.start`, `watch.stop`, `shutdown`; watcher pushes
+  `analysis.updated` notifications. `rules.list` serves `src/rules.rs` (TUI rule
+  help, `envpilot rules`/`explain`); `rule.ignore` uses `src/suppress.rs`;
+  `env.diff`/`env.sync`/`env.generate` use `src/envfiles.rs`/`src/generate.rs`
+  (secret-looking values are masked in diff results; sync and generate never copy
+  values into an example file; writes are atomic with a cache backup).
+  `doctor` uses `src/doctor.rs` for engine/config/git/env-file/analysis checks.
 - Release tooling: `Cargo.toml` (`workspace.package.version`) is the version
   source of truth; `scripts/version.ts` keeps `Cargo.lock` and every package.json in
   sync and verifies `v*` tags in `.github/workflows/release.yml`. The release
@@ -158,7 +164,9 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `init --hook [--force]` installs `.git/hooks/pre-commit` running
   `envpilot check --changed-only --fail-on warning .`; `config validate` reports
   `config-error` findings from the engine; `sync` previews by default and appends
-  only missing keys with `--write`.
+  only missing keys with `--write`; `generate` previews missing `.env.example` keys
+  (code/Compose/config `required`/`types`) and appends `KEY=` lines with `--write`;
+  `doctor` reports structured project health checks and exits `1` on errors.
 - Code scanning (`src/code.rs`) parses JS/TS with `oxc` only files whose content
   contains an env marker (cheap prefilter). Python, Go, Rust and C# are scanned by
   focused regex scanners in `src/languages.rs` (`os.environ`/`os.getenv`,
@@ -233,7 +241,8 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   summarized in the Filter pane.
 - Command palette: `:` or `Ctrl+P`; type to filter, ↑↓ choose, Enter run, Esc close.
   Commands cover pane focus, search, sort, filters, settings/theme picker, background/
-  border, refresh, bulk fixes, shortcuts, rule help, ignore, editor, quit. Do **not**
+  border, refresh, bulk fixes, shortcuts, rule help, project doctor, `.env.example`
+  generate preview/confirmation, ignore, editor, quit. Do **not**
   add a command per theme: there are many themes, so the palette stays short and
   themes are chosen only through the Settings overlay's live-preview picker.
 - Settings overlay (palette → "Open settings & theme picker"): Theme / Border /
@@ -248,7 +257,8 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   file:line in `$EDITOR` (renderer suspend/resume, `+line` / `--goto` conventions).
   `?` and `F1` open the keyboard shortcuts overlay from every dashboard pane
   regardless of selection, and from detail overlays; inside other overlays their
-  own bindings apply. Rule documentation for the selection lives in the command
+  own bindings apply. Doctor and generate preview open read-only `DetailsPanel`
+  overlays; generate write asks `y`/`n` in a confirmation overlay. Rule documentation for the selection lives in the command
   palette (`Rule help for selection`, no key hint) and opens as a regular
   `DetailsPanel` titled `Rule help · <rule>`, never as a separate context popup.
   Keep the footer, help overlay and palette commands in sync.
