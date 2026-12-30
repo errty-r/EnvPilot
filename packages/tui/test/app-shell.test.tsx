@@ -7,6 +7,7 @@ import { App } from "../src/app";
 import {
   FakeClient,
   buildResult,
+  captureFrame,
   cleanup,
   darkPalette,
   fixtureRoot,
@@ -115,7 +116,7 @@ describe("EnvPilot TUI shell", () => {
     setup.mockInput.pressArrow("down");
     setup.mockInput.pressKey("o");
     await Bun.sleep(30);
-    const stillCoverage = setup.captureCharFrame();
+    const stillCoverage = await captureFrame(setup);
     expect(stillCoverage).toContain("▸ 3: [Source coverage]");
     expect(stillCoverage).toContain("Sort: —");
 
@@ -219,7 +220,7 @@ describe("EnvPilot TUI shell", () => {
 
     setup.mockInput.pressEscape();
     await Bun.sleep(30);
-    const after = setup.captureCharFrame();
+    const after = await captureFrame(setup);
     expect(after).not.toContain("Keyboard shortcuts");
     expect(after).toContain("Source coverage");
   });

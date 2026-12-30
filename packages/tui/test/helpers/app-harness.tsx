@@ -333,9 +333,26 @@ export async function renderApp(options: RenderOptions = {}) {
   return { setup, fake };
 }
 
+/** Captures the frame, retrying while the OpenTUI renderer holds its output buffer. */
+export async function captureFrame(setup: Setup): Promise<string> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      return setup.captureCharFrame();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.includes("OutputBusy") && !message.includes("acquire_buffer_lease")) {
+        throw error;
+      }
+      await Bun.sleep(15);
+    }
+  }
+  await setup.flush();
+  return setup.captureCharFrame();
+}
+
 export async function waitForText(setup: Setup, text: string): Promise<string> {
   await Bun.sleep(30);
-  const current = setup.captureCharFrame();
+  const current = await captureFrame(setup);
   if (current.includes(text)) return current;
   return setup.waitForFrame((frame) => frame.includes(text));
 }
@@ -356,7 +373,7 @@ export async function focusPane(setup: Setup, pane: PaneName): Promise<string> {
   const marker = `▸ ${num}: [${label}]`;
   for (let attempt = 0; attempt < PANE_ORDER.length + 1; attempt++) {
     await Bun.sleep(30);
-    const frame = setup.captureCharFrame();
+    const frame = await captureFrame(setup);
     if (frame.includes(marker)) return frame;
     setup.mockInput.pressTab();
   }

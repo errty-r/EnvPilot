@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   addFix,
   buildResult,
+  captureFrame,
   cleanup,
   fixtureRoot,
   focusPane,
@@ -92,7 +93,7 @@ describe("fixes and context actions", () => {
     expect(doctor).toContain("0 errors, 0 warnings, 0 infos");
     setup.mockInput.pressEscape();
     await waitForText(setup, "Source coverage");
-    expect(setup.captureCharFrame()).not.toContain("Project doctor");
+    expect(await captureFrame(setup)).not.toContain("Project doctor");
   });
 
   test("generate previews additions and writes after confirmation", async () => {

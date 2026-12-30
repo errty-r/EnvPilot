@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanup, renderApp, tempDirs, waitForText } from "./helpers/app-harness";
+import { captureFrame, cleanup, renderApp, tempDirs, waitForText } from "./helpers/app-harness";
 
 afterEach(cleanup);
 
@@ -36,7 +36,7 @@ describe("command palette", () => {
     expect(palette).toContain("Focus next pane");
     setup.mockInput.pressEscape();
     await Bun.sleep(30);
-    expect(setup.captureCharFrame()).not.toContain("Command palette");
+    expect(await captureFrame(setup)).not.toContain("Command palette");
   });
 
   test("arrow keys select palette commands", async () => {
