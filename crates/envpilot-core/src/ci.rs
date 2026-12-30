@@ -11,6 +11,8 @@ pub struct CiScan {
     pub decls: Vec<RawDecl>,
     pub usages: BTreeSet<String>,
     pub errors: Vec<SourceError>,
+    /// True when the workflow appears to run the application, integration or E2E tests.
+    pub runtime: bool,
 }
 
 fn collect_scalars<'a>(node: &'a YNode, out: &mut Vec<&'a YNode>) {
@@ -70,9 +72,45 @@ fn scalar_with_offset(node: &YNode, text: &str, offset: usize) -> (u32, u32) {
     }
 }
 
+fn github_runs_runtime(content: &str) -> bool {
+    let lower = content.to_ascii_lowercase();
+    [
+        "services:",
+        "docker compose",
+        "docker-compose",
+        "docker run",
+        "integration",
+        "e2e",
+        "end-to-end",
+        "testcontainers",
+        "migrate",
+        "migration",
+        "dotnet run",
+        "npm start",
+        "npm run start",
+        "pnpm start",
+        "yarn start",
+        "bun start",
+        "go run",
+        "cargo run",
+        "uvicorn",
+        "gunicorn",
+        "flask run",
+        "php artisan serve",
+        "rails server",
+        "playwright",
+        "cypress",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
 /// Scans a GitHub Actions workflow file. `file` is relative to the project root.
 pub fn scan_github(file: &str, content: &str) -> CiScan {
-    let mut scan = CiScan::default();
+    let mut scan = CiScan {
+        runtime: github_runs_runtime(content),
+        ..Default::default()
+    };
     let root = match yaml::parse(content) {
         Ok(Some(root)) => root,
         Ok(None) => return scan,

@@ -105,7 +105,7 @@ pub fn generate_env_example(root: &Path, write: bool) -> Result<EnvGenerateResul
     }
     let analysis = crate::analyze_project(&root);
     let config = Config::load(&root).map(|l| l.config).unwrap_or_default();
-    let sources = scanner::discover_config_sources(&root, &config.exclude);
+    let sources = scanner::discover_config_sources(&root, &config);
     let primary = sources
         .example_path
         .clone()

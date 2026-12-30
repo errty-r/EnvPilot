@@ -65,9 +65,9 @@ pub fn run_doctor(root: &Path) -> Result<DoctorResult, String> {
     ));
 
     let loaded_config = Config::load(&root);
-    let exclude = loaded_config
+    let cfg_for_sources = loaded_config
         .as_ref()
-        .map(|loaded| loaded.config.exclude.clone())
+        .map(|loaded| loaded.config.clone())
         .unwrap_or_default();
     match loaded_config {
         Ok(loaded) => match loaded.source {
@@ -108,7 +108,7 @@ pub fn run_doctor(root: &Path) -> Result<DoctorResult, String> {
         ));
     }
 
-    let sources = scanner::discover_config_sources(&root, &exclude);
+    let sources = scanner::discover_config_sources(&root, &cfg_for_sources);
     match &sources.example_path {
         Some(name) => checks.push(check(
             "example",

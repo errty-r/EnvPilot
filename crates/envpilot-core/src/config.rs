@@ -48,6 +48,21 @@ pub struct Config {
     pub severity: BTreeMap<String, Severity>,
     /// Path prefixes (relative to the project root) excluded from code scanning.
     pub exclude: Vec<String>,
+    /// Explicit workspace project directories (relative to the root). When empty,
+    /// config discovery walks the whole workspace recursively.
+    pub projects: Vec<String>,
+    /// Additional Compose files (relative to the root, may point outside it).
+    pub compose: Vec<String>,
+    /// Variables that must be provided by CI when CI checks are enabled.
+    pub ci_required: Vec<String>,
+    /// Variables that do not need to be set in local env files.
+    pub local_optional: Vec<String>,
+    /// Extra library variables treated as optional reads (for example license keys).
+    pub extra_variables: Vec<String>,
+    /// Section name aliases: referenced section -> env prefix (`"Settings" = "Booking"`).
+    pub section_aliases: BTreeMap<String, String>,
+    /// Code variable name aliases -> env variable name.
+    pub variable_aliases: BTreeMap<String, String>,
 }
 
 /// Result of loading project configuration, including which file it came from.
@@ -270,4 +285,37 @@ mod tests {
         assert!(loaded.source.is_none());
         assert!(loaded.config.types.is_empty());
     }
+}
+
+#[test]
+fn workspace_and_alias_config_fields() {
+    let cfg: Config = toml::from_str(
+        r#"
+          projects = ["gateway/identity", "management"]
+          compose = ["../infrastructure/docker-compose.yml"]
+          ci_required = ["CONNECTION_STRING"]
+          local_optional = ["OPTIONAL_LOCAL"]
+          extra_variables = ["CUSTOM_LIB_KEY"]
+
+          [section_aliases]
+          Settings = "Booking"
+
+          [variable_aliases]
+          DB_URL = "DATABASE_URL"
+        "#,
+    )
+    .unwrap();
+    assert_eq!(cfg.projects.len(), 2);
+    assert_eq!(cfg.compose, vec!["../infrastructure/docker-compose.yml"]);
+    assert_eq!(cfg.ci_required, vec!["CONNECTION_STRING"]);
+    assert_eq!(cfg.local_optional, vec!["OPTIONAL_LOCAL"]);
+    assert_eq!(cfg.extra_variables, vec!["CUSTOM_LIB_KEY"]);
+    assert_eq!(
+        cfg.section_aliases.get("Settings").map(String::as_str),
+        Some("Booking")
+    );
+    assert_eq!(
+        cfg.variable_aliases.get("DB_URL").map(String::as_str),
+        Some("DATABASE_URL")
+    );
 }

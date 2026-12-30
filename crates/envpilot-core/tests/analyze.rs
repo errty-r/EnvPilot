@@ -210,6 +210,9 @@ on: [push]
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
     env:
       NODE_ENV: development
       DEBUG: "true"
@@ -938,4 +941,228 @@ fn compose_default_values_do_not_require_local_variables() {
         "{:?}",
         result.findings
     );
+}
+
+#[test]
+fn aspnet_configuration_constants_appsettings_framework_and_library_vars() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        ".env.example",
+        "Booking__Window=30\nMenu__Currency=USD\nEmail__SmtpHost=smtp.example.com\nConnectionStrings__Postgres=Host=localhost\nASPNETCORE_ENVIRONMENT=Development\nLogging__LogLevel__Default=Information\nMEDIATR_LICENSE_KEY=license-placeholder\n",
+    );
+    write(
+        root,
+        "management/management.csproj",
+        "<Project><ItemGroup><PackageReference Include=\"MediatR\" Version=\"12.0.0\" /></ItemGroup></Project>",
+    );
+    write(
+        root,
+        "management/appsettings.json",
+        r#"{"ApplyMigrations": false, "Booking": {"Window": 30}}"#,
+    );
+    write(
+        root,
+        "management/BookingOptions.cs",
+        "public class BookingOptions { public const string SectionName = \"Booking\"; public int Window { get; set; } }\n",
+    );
+    write(
+        root,
+        "management/Program.cs",
+        r#"var builder = WebApplication.CreateBuilder(args);
+builder.Services.Configure<BookingOptions>(builder.Configuration.GetSection(BookingOptions.SectionName));
+var apply = builder.Configuration.GetValue<bool>("ApplyMigrations");
+var menu = builder.Configuration.GetSection("Menu");
+var email = builder.Configuration["Email:SmtpHost"];
+var conn = builder.Configuration.GetConnectionString("Postgres");
+"#,
+    );
+    let result = analyze_project(root);
+    let unused: Vec<&str> = rules_for(&result, "unused-example")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert!(unused.is_empty(), "{unused:?}");
+    assert!(
+        rules_for(&result, "missing-example").is_empty(),
+        "{:?}",
+        result.findings
+    );
+    let apply = result
+        .variables
+        .iter()
+        .find(|v| v.name == "ApplyMigrations")
+        .unwrap();
+    assert!(apply.presence.code);
+    assert_eq!(
+        apply.value_type,
+        Some(envpilot_core::model::ValueType::Bool)
+    );
+    let window = result
+        .variables
+        .iter()
+        .find(|v| v.name == "Booking__Window")
+        .unwrap();
+    assert!(window.presence.code);
+    assert_eq!(
+        window.value_type,
+        Some(envpilot_core::model::ValueType::Int)
+    );
+    let license = result
+        .variables
+        .iter()
+        .find(|v| v.name == "MEDIATR_LICENSE_KEY")
+        .unwrap();
+    assert!(license.presence.code);
+}
+
+#[test]
+fn unresolved_csharp_config_sections_suppress_unused() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, ".env.example", "UNKNOWN_SECTION_KEY=1\n");
+    write(
+        root,
+        "Program.cs",
+        "var s = builder.Configuration.GetSection(GetName());\n",
+    );
+    let result = analyze_project(root);
+    assert!(
+        rules_for(&result, "unused-example").is_empty(),
+        "{:?}",
+        result.findings
+    );
+}
+
+#[test]
+fn unit_only_ci_does_not_require_runtime_variables() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        ".env.example",
+        "PORT=3000\nDB_PASSWORD=secret-placeholder\n",
+    );
+    write(
+        root,
+        "src/app.ts",
+        "console.log(process.env.PORT, process.env.DB_PASSWORD);\n",
+    );
+    let workflow = |body: &str| {
+        format!(
+            "name: CI\non: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {body}\n"
+        )
+    };
+    write(root, ".github/workflows/ci.yml", &workflow("bun test"));
+    let result = analyze_project(root);
+    assert!(
+        rules_for(&result, "missing-ci").is_empty(),
+        "{:?}",
+        result.findings
+    );
+
+    // Unit-only CI can still require selected variables explicitly.
+    write(root, "envpilot.toml", "ci_required = [\"DB_PASSWORD\"]\n");
+    let result = analyze_project(root);
+    let vars: Vec<&str> = rules_for(&result, "missing-ci")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert_eq!(vars, vec!["DB_PASSWORD"]);
+
+    // Runtime/integration workflows fall back to checking required code reads.
+    write(root, "envpilot.toml", "");
+    write(
+        root,
+        ".github/workflows/ci.yml",
+        &workflow("docker compose up -d && bun test"),
+    );
+    let result = analyze_project(root);
+    let mut vars: Vec<&str> = rules_for(&result, "missing-ci")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    vars.sort();
+    assert_eq!(vars, vec!["DB_PASSWORD", "PORT"]);
+}
+
+#[test]
+fn workspace_projects_compose_paths_and_aliases() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    fs::create_dir_all(&root).unwrap();
+    write(
+        &root,
+        "envpilot.toml",
+        r#"
+projects = ["service"]
+compose = ["../infrastructure/docker-compose.yml"]
+local_optional = ["OPTIONAL_LOCAL"]
+extra_variables = ["CUSTOM_LIB_KEY"]
+
+[section_aliases]
+Settings = "Booking"
+
+[variable_aliases]
+DB_URL = "DATABASE_URL"
+"#,
+    );
+    write(
+        &root,
+        "service/.env.example",
+        "PORT=3000\nOPTIONAL_LOCAL=1\nCUSTOM_LIB_KEY=1\nBooking__Window=30\nDATABASE_URL=postgres://localhost/app\n",
+    );
+    write(
+        &root,
+        "service/.env.local",
+        "PORT=3000\nBooking__Window=30\nDATABASE_URL=postgres://localhost/app\n",
+    );
+    write(&root, ".gitignore", ".env.local\n");
+    write(
+        &root,
+        "service/src/app.ts",
+        "console.log(process.env.PORT, process.env.DB_URL, process.env.OPTIONAL_LOCAL);\n",
+    );
+    write(
+        &root,
+        "service/Program.cs",
+        "var s = builder.Configuration.GetSection(\"Settings\");\n",
+    );
+    write(&root, "unlisted/.env.example", "UNLISTED_VAR=1\n");
+    write(
+        dir.path(),
+        "infrastructure/docker-compose.yml",
+        "services:\n  app:\n    environment:\n      PORT: 3000\n",
+    );
+
+    let result = analyze_project(&root);
+    let files: Vec<&str> = result.files.iter().map(|f| f.path.as_str()).collect();
+    assert!(files.contains(&"service/.env.example"), "{files:?}");
+    assert!(
+        files.contains(&"../infrastructure/docker-compose.yml"),
+        "{files:?}"
+    );
+    assert!(!files.contains(&"unlisted/.env.example"), "{files:?}");
+
+    let names: Vec<&str> = result.variables.iter().map(|v| v.name.as_str()).collect();
+    assert!(names.contains(&"DATABASE_URL"), "{names:?}");
+    assert!(!names.contains(&"DB_URL"), "{names:?}");
+    assert!(
+        rules_for(&result, "unused-example").is_empty(),
+        "{:?}",
+        result.findings
+    );
+    assert!(
+        rules_for(&result, "missing-example").is_empty(),
+        "{:?}",
+        result.findings
+    );
+    assert!(
+        rules_for(&result, "missing-local").is_empty(),
+        "{:?}",
+        result.findings
+    );
+    let port = result.variables.iter().find(|v| v.name == "PORT").unwrap();
+    assert!(port.presence.compose);
 }

@@ -4,6 +4,7 @@
 use crate::ci;
 use crate::code::{CodeRead, CodeScan, CodeSection, may_read_env, scan_any};
 use crate::compose;
+use crate::config::Config;
 use crate::dotenv::{self, DotenvFile};
 use crate::model::ReadRef;
 use crate::sources::SourceError;
@@ -15,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-const CACHE_VERSION: u32 = 4;
+const CACHE_VERSION: u32 = 5;
 
 const SKIP_DIRS: &[&str] = &[
     "node_modules",
@@ -256,11 +257,13 @@ fn is_github_workflow(rel: &str) -> bool {
     parts.len() >= 3 && parts[parts.len() - 3] == ".github" && parts[parts.len() - 2] == "workflows"
 }
 
-/// Discovers dotenv, Compose, Dockerfile and CI files at the root and inside nested
-/// workspace projects. Paths are relative to `root`; `exclude` prefixes are skipped.
-pub fn discover_config_sources(root: &Path, exclude: &[String]) -> ConfigSources {
-    let mut out = ConfigSources::default();
-    let mut builder = WalkBuilder::new(root);
+fn walk_config_files(
+    root: &Path,
+    start: &Path,
+    exclude: &[String],
+    max_depth: Option<usize>,
+) -> Vec<(String, PathBuf)> {
+    let mut builder = WalkBuilder::new(start);
     builder
         .hidden(false)
         .parents(false)
@@ -269,6 +272,9 @@ pub fn discover_config_sources(root: &Path, exclude: &[String]) -> ConfigSources
         .git_exclude(false)
         .require_git(false)
         .follow_links(false);
+    if let Some(depth) = max_depth {
+        builder.max_depth(Some(depth));
+    }
     let skip: Vec<String> = SKIP_DIRS
         .iter()
         .map(|s| s.to_string())
@@ -296,7 +302,7 @@ pub fn discover_config_sources(root: &Path, exclude: &[String]) -> ConfigSources
         true
     });
 
-    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    let mut files = Vec::new();
     for entry in builder.build().flatten() {
         if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
             continue;
@@ -310,7 +316,63 @@ pub fn discover_config_sources(root: &Path, exclude: &[String]) -> ConfigSources
         }
         files.push((rel, entry.path().to_path_buf()));
     }
-    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files
+}
+
+fn safe_project_dir(root: &Path, rel: &str) -> Option<PathBuf> {
+    let rel = rel.trim();
+    if rel.is_empty() {
+        return Some(root.to_path_buf());
+    }
+    let path = Path::new(rel);
+    if path.is_absolute() {
+        return None;
+    }
+    if path.components().any(|c| {
+        !matches!(
+            c,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        )
+    }) {
+        return None;
+    }
+    let cleaned: PathBuf = path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(part) => Some(part),
+            _ => None,
+        })
+        .collect();
+    Some(root.join(cleaned))
+}
+
+/// Discovers dotenv, Compose, Dockerfile and CI files at the root and inside nested
+/// workspace projects. Paths are relative to `root`; `exclude` prefixes are skipped.
+pub fn discover_config_sources(root: &Path, config: &Config) -> ConfigSources {
+    let mut out = ConfigSources::default();
+    let exclude = &config.exclude;
+    let mut by_rel: BTreeMap<String, PathBuf> = BTreeMap::new();
+    if config.projects.is_empty() {
+        for (rel, path) in walk_config_files(root, root, exclude, None) {
+            by_rel.insert(rel, path);
+        }
+    } else {
+        for (rel, path) in walk_config_files(root, root, exclude, Some(1)) {
+            by_rel.insert(rel, path);
+        }
+        for project in &config.projects {
+            let Some(start) = safe_project_dir(root, project) else {
+                continue;
+            };
+            if !start.is_dir() {
+                continue;
+            }
+            for (rel, path) in walk_config_files(root, &start, exclude, None) {
+                by_rel.insert(rel, path);
+            }
+        }
+    }
+    let files: Vec<(String, PathBuf)> = by_rel.into_iter().collect();
 
     for (rel, path) in files {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
@@ -359,6 +421,24 @@ pub fn discover_config_sources(root: &Path, exclude: &[String]) -> ConfigSources
             }
         }
     }
+
+    for compose in &config.compose {
+        let normalized = compose.trim().replace('\\', "/");
+        if normalized.is_empty() || out.compose.iter().any(|src| src.rel == normalized) {
+            continue;
+        }
+        let path = root.join(&normalized);
+        if let Some(content) = read_text(&path) {
+            out.compose.push(YamlSource {
+                rel: normalized,
+                content,
+            });
+        }
+    }
+    out.compose.sort_by(|a, b| a.rel.cmp(&b.rel));
+    out.github.sort_by(|a, b| a.rel.cmp(&b.rel));
+    out.gitlab.sort_by(|a, b| a.rel.cmp(&b.rel));
+    out.dockerfiles.sort_by(|a, b| a.rel.cmp(&b.rel));
     out
 }
 
@@ -387,6 +467,8 @@ pub struct CiAll {
     pub errors: Vec<SourceError>,
     pub has_github: bool,
     pub has_gitlab: bool,
+    /// At least one GitHub workflow runs the app/integration/E2E work.
+    pub has_runtime_github: bool,
     /// GitLab CI files pulled in through `include: local`.
     pub included_files: Vec<String>,
 }
@@ -438,6 +520,7 @@ pub fn scan_ci_sources(root: &Path, sources: &ConfigSources) -> CiAll {
     };
     for src in &sources.github {
         let scan = ci::scan_github(&src.rel, &src.content);
+        all.has_runtime_github |= scan.runtime;
         all.decls.extend(scan.decls);
         all.usages.extend(scan.usages);
         all.errors.extend(scan.errors);
@@ -493,11 +576,15 @@ struct CacheEntry {
     hints: BTreeMap<String, String>,
     #[serde(default)]
     sections: Vec<CodeSection>,
+    #[serde(default)]
+    unknown_sections: Vec<ReadRef>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CacheFile {
     version: u32,
+    #[serde(default)]
+    constants_hash: String,
     entries: BTreeMap<String, CacheEntry>,
 }
 
@@ -514,24 +601,27 @@ fn cache_path(root: &Path) -> PathBuf {
         .join("code-cache.json")
 }
 
-fn load_cache(root: &Path) -> BTreeMap<String, CacheEntry> {
+fn load_cache(root: &Path, constants_hash: &str) -> BTreeMap<String, CacheEntry> {
     let path = cache_path(root);
     let Ok(text) = std::fs::read_to_string(path) else {
         return BTreeMap::new();
     };
     match serde_json::from_str::<CacheFile>(&text) {
-        Ok(file) if file.version == CACHE_VERSION => file.entries,
+        Ok(file) if file.version == CACHE_VERSION && file.constants_hash == constants_hash => {
+            file.entries
+        }
         _ => BTreeMap::new(),
     }
 }
 
-fn save_cache(root: &Path, entries: &BTreeMap<String, CacheEntry>) {
+fn save_cache(root: &Path, entries: &BTreeMap<String, CacheEntry>, constants_hash: &str) {
     let path = cache_path(root);
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
     let file = CacheFile {
         version: CACHE_VERSION,
+        constants_hash: constants_hash.to_string(),
         entries: entries.clone(),
     };
     if let Ok(text) = serde_json::to_string(&file) {
@@ -598,6 +688,150 @@ fn collect_code_files(root: &Path, exclude: &[String]) -> Vec<(String, PathBuf)>
     files
 }
 
+fn walk_metadata_files(root: &Path, exclude: &[String]) -> Vec<(String, PathBuf)> {
+    let mut builder = WalkBuilder::new(root);
+    builder
+        .hidden(false)
+        .parents(false)
+        .git_ignore(false)
+        .git_global(false)
+        .git_exclude(false)
+        .require_git(false)
+        .follow_links(false);
+    let skip: Vec<String> = SKIP_DIRS
+        .iter()
+        .map(|s| s.to_string())
+        .chain([".git", ".hg", ".svn"].into_iter().map(str::to_string))
+        .collect();
+    let exclude_filter = exclude.to_vec();
+    let walk_root = root.to_path_buf();
+    builder.filter_entry(move |entry| {
+        if entry.depth() == 0 {
+            return true;
+        }
+        let Ok(rel) = entry.path().strip_prefix(&walk_root) else {
+            return true;
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if is_excluded_path(&rel, &exclude_filter) {
+            return false;
+        }
+        if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            let name = entry.file_name().to_string_lossy();
+            if skip.iter().any(|s| s == name.as_ref()) {
+                return false;
+            }
+        }
+        true
+    });
+    let mut files = Vec::new();
+    for entry in builder.build().flatten() {
+        if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+            continue;
+        }
+        let Ok(rel) = entry.path().strip_prefix(root) else {
+            continue;
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if is_excluded_path(&rel, exclude) {
+            continue;
+        }
+        files.push((rel, entry.path().to_path_buf()));
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files
+}
+
+fn flatten_json(
+    prefix: &str,
+    value: &serde_json::Value,
+    out: &mut BTreeMap<String, serde_json::Value>,
+) {
+    if let Some(map) = value.as_object() {
+        for (key, child) in map {
+            let next = if prefix.is_empty() {
+                key.clone()
+            } else {
+                format!("{prefix}__{key}")
+            };
+            flatten_json(&next, child, out);
+        }
+    } else if !prefix.is_empty() {
+        out.insert(prefix.to_string(), value.clone());
+    }
+}
+
+/// Reads appsettings*.json files and flattens JSON paths (`Section:Property`)
+/// into double-underscore environment variable names (`Section__Property`).
+pub fn discover_appsettings(
+    root: &Path,
+    exclude: &[String],
+) -> BTreeMap<String, serde_json::Value> {
+    let mut out = BTreeMap::new();
+    for (rel, path) in walk_metadata_files(root, exclude) {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let lower = name.to_ascii_lowercase();
+        if !(lower == "appsettings.json"
+            || (lower.starts_with("appsettings.") && lower.ends_with(".json")))
+        {
+            continue;
+        }
+        let Some(content) = read_text(&path) else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) else {
+            continue;
+        };
+        let _ = &rel;
+        flatten_json("", &value, &mut out);
+    }
+    out
+}
+
+fn package_re_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| {
+        regex::Regex::new(r#"(?i)<PackageReference[^>]*\b(?:Include|Update)\s*=\s*"([^"]+)""#)
+            .unwrap()
+    })
+}
+
+fn package_library_vars(package: &str) -> &'static [&'static str] {
+    match package.to_ascii_lowercase().as_str() {
+        "mediatr" => &["MEDIATR_LICENSE_KEY"],
+        _ => &[],
+    }
+}
+
+/// Maps known .NET PackageReference entries to environment variables read by
+/// those libraries (e.g. MediatR -> MEDIATR_LICENSE_KEY).
+pub fn discover_library_vars(root: &Path, exclude: &[String]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (rel, path) in walk_metadata_files(root, exclude) {
+        if !path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("csproj"))
+        {
+            continue;
+        }
+        let Some(content) = read_text(&path) else {
+            continue;
+        };
+        for caps in package_re_re().captures_iter(&content) {
+            let package = caps[1].split('/').next().unwrap_or("").trim();
+            for var in package_library_vars(package) {
+                out.push(((*var).to_string(), rel.clone()));
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 fn mtime_ns(meta: &std::fs::Metadata) -> u128 {
     meta.modified()
         .ok()
@@ -608,9 +842,37 @@ fn mtime_ns(meta: &std::fs::Metadata) -> u128 {
 
 /// Scans JS/TS sources for environment reads, reusing cached results when file
 /// metadata is unchanged. Results are sorted and deterministic.
+fn collect_csharp_constants_from_files(files: &[(String, PathBuf)]) -> BTreeMap<String, String> {
+    let mut constants = BTreeMap::new();
+    for (rel, path) in files {
+        if !std::path::Path::new(rel)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("cs"))
+        {
+            continue;
+        }
+        if let Some(content) = read_text(path) {
+            constants.extend(crate::languages::collect_csharp_constants(&content));
+        }
+    }
+    constants
+}
+
 pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
     let files = collect_code_files(root, exclude);
-    let cache = load_cache(root);
+    let csharp_constants = collect_csharp_constants_from_files(&files);
+    let constants_hash = {
+        let mut text = String::new();
+        for (key, value) in &csharp_constants {
+            text.push_str(key);
+            text.push('=');
+            text.push_str(value);
+            text.push('\n');
+        }
+        blake3::hash(text.as_bytes()).to_hex().to_string()
+    };
+    let cache = load_cache(root, &constants_hash);
     let cache_ref = &cache;
 
     let processed: Vec<Option<(String, CacheEntry)>> = files
@@ -625,12 +887,24 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
                 }
             }
             let content = read_text(path)?;
-            let (reads, dynamic, hints, sections) = if may_read_env(&content) {
+            let (reads, dynamic, hints, sections, unknown_sections) = if may_read_env(&content) {
                 let source_type = SourceType::from_path(path).unwrap_or_else(|_| SourceType::tsx());
-                let scan = scan_any(rel, &content, source_type);
-                (scan.reads, scan.dynamic, scan.hints, scan.sections)
+                let scan = scan_any(rel, &content, source_type, &csharp_constants);
+                (
+                    scan.reads,
+                    scan.dynamic,
+                    scan.hints,
+                    scan.sections,
+                    scan.unknown_sections,
+                )
             } else {
-                (Vec::new(), Vec::new(), BTreeMap::new(), Vec::new())
+                (
+                    Vec::new(),
+                    Vec::new(),
+                    BTreeMap::new(),
+                    Vec::new(),
+                    Vec::new(),
+                )
             };
             Some((
                 rel.clone(),
@@ -641,6 +915,7 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
                     dynamic,
                     hints,
                     sections,
+                    unknown_sections,
                 },
             ))
         })
@@ -653,6 +928,8 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
         all.reads.extend(entry.reads.iter().cloned());
         all.dynamic.extend(entry.dynamic.iter().cloned());
         all.sections.extend(entry.sections.iter().cloned());
+        all.unknown_sections
+            .extend(entry.unknown_sections.iter().cloned());
         for (name, hint) in &entry.hints {
             all.hints
                 .entry(name.clone())
@@ -668,7 +945,7 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
                 None => true,
             });
     if changed {
-        save_cache(root, &new_cache);
+        save_cache(root, &new_cache, &constants_hash);
     }
 
     all.reads.sort_by(|a, b| {
@@ -690,6 +967,13 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
             .then(a.line.cmp(&b.line))
             .then(a.column.cmp(&b.column))
             .then(a.prefix.cmp(&b.prefix))
+    });
+    all.unknown_sections.sort_by(|a, b| {
+        a.file
+            .cmp(&b.file)
+            .then(a.line.cmp(&b.line))
+            .then(a.column.cmp(&b.column))
+            .then(a.source.cmp(&b.source))
     });
     all
 }

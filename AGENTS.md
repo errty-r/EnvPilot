@@ -93,8 +93,10 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 ## Configuration files (all TOML)
 
 - **Project analysis config**: `envpilot.toml` in the project root (`required`,
-  `ignore`, `exclude`, `[types]`, `[severity]`). The legacy `envpilot.json` is still
-  read when no TOML exists; `envpilot init` scaffolds the TOML template.
+  `ignore`, `exclude`, `projects`, `compose`, `ci_required`, `local_optional`,
+  `extra_variables`, `[types]`, `[severity]`, `[section_aliases]`,
+  `[variable_aliases]`). The legacy `envpilot.json` is still read when no TOML
+  exists; `envpilot init` scaffolds the TOML template.
 - **User app config**: `$ENVPILOT_CONFIG`, else
   `$XDG_CONFIG_HOME/envpilot/config.toml`, else `~/.config/envpilot/config.toml`.
   Holds `[ui] theme = "system" | <theme-id>`, `background = true | false` and
@@ -171,13 +173,15 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   only missing keys with `--write`; `generate` previews missing `.env.example` keys
   (code/Compose/config `required`/`types`) and appends `KEY=` lines with `--write`;
   `doctor` reports structured project health checks and exits `1` on errors.
-- Workspace discovery (`scanner::discover_config_sources(root, exclude)`) walks
-  nested projects from the root, so a non-git workspace containing microservice
-  repos still finds their `.env*`, Compose, Dockerfile, GitHub workflow and GitLab
-  CI files (paths stay root-relative; `exclude` prefixes are skipped). `GitInfo`
-  also falls back to nested git repositories when the root itself is not a repo,
-  and `check --changed-only` unions changes from nested repositories. Fixes pick
-  the nearest nested example/local env file instead of always the root one.
+- Workspace discovery (`scanner::discover_config_sources(root, config)`) walks
+  nested projects from the root (or only `projects = [...]` when configured), so a
+  non-git workspace containing microservice repos still finds their `.env*`,
+  Compose (including explicit `compose = [...]` paths such as
+  `../infrastructure/docker-compose.yml`), Dockerfile, GitHub workflow and GitLab CI
+  files (paths stay root-relative; `exclude` prefixes are skipped). `GitInfo` also
+  falls back to nested git repositories when the root itself is not a repo, and
+  `check --changed-only` unions changes from nested repositories. Fixes pick the
+  nearest nested example/local env file instead of always the root one.
 - Code scanning (`src/code.rs`) parses JS/TS with `oxc` only files whose content
   contains an env marker (cheap prefilter). Zod env schemas (`z.object` /
   `z.strictObject` / `z.looseObject` in env/config-oriented files or variables)
@@ -186,8 +190,21 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `src/languages.rs` (`os.environ`/`os.getenv`, `os.Getenv`/`os.LookupEnv`,
   `env::var`, `Environment.GetEnvironmentVariable`). C# additionally understands
   ASP.NET Core `IConfiguration` (`Configuration["Section:Key"]`, `GetValue<T>`,
-  `GetConnectionString`, `GetSection`/`GetRequiredSection`): `:` maps to `__`, and
-  a section prefix binds every matching `Prefix__*` env variable.
+  `GetConnectionString`, `GetSection`/`GetRequiredSection`, `.Bind`, `.Get<T>`,
+  `Configure<T>(GetSection(...))`): `:` maps to `__`, section prefixes bind every
+  matching `Prefix__*` env variable, C# string constants (`BookingOptions.SectionName`)
+  are resolved across files, and non-literal config keys become `unknown_sections`
+  which suppress `unused-example` rather than guessing. `appsettings*.json` is read
+  for defaults/type hints (`Section:Property` ↔ `Section__Property`), keys with
+  appsettings defaults are optional, framework vars (`ASPNETCORE_*`, `DOTNET_*`,
+  `Logging__*`, `AllowedHosts`) are recognised, and `PackageReference` known library
+  vars (MediatR → `MEDIATR_LICENSE_KEY`) plus config `extra_variables` are optional
+  reads. `Config` also supports `projects`, `compose`, `ci_required`,
+  `local_optional`, `[section_aliases]` and `[variable_aliases]`. Commented-out
+  assignments in `.env.example` count as documented alternatives (presence only, no
+  validation/missing findings). Compose `${VAR:-default}` references do not require
+  local variables. `missing-ci` only checks runtime/integration/E2E workflows
+  (heuristic markers) or the explicit `ci_required` list.
   Reads carry an `optional` flag (fallback `??`/`||`, destructuring defaults,
   `.get`/`LookupEnv`/`.unwrap_or`/`??`) and JS/Python/Go/Rust/C# produce type hints
   (`Number`/`Boolean`/comparisons/`int()`/`strconv`/`.parse::<T>()`/`int.Parse`).

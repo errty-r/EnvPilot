@@ -162,7 +162,11 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
 - Workspace roots that are not git repositories are supported: config discovery is
   recursive and `--changed-only` unions changed files from nested git repositories.
 - Code extraction changes require bumping `CACHE_VERSION` in `scanner.rs`; C#
-  `IConfiguration` sections are stored separately and bound to `Prefix__*` vars.
+  `IConfiguration` sections/unknown sections and the C# constants hash are cached
+  too. `appsettings*.json`, `.csproj` library variables and commented `.env.example`
+  alternatives are general mechanisms; project specifics belong in `envpilot.toml`
+  (`projects`, `compose`, `ci_required`, `local_optional`, `extra_variables`,
+  `[section_aliases]`, `[variable_aliases]`), never hard-coded in envpilot.
 - `fixtures/basic/.env.local` is intentionally committed (negated in root
   `.gitignore`) and is used by both Rust and TS tests. Do not mutate fixtures in
   tests — copy them to a temp directory first.

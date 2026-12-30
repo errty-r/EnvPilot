@@ -62,6 +62,10 @@ Guidelines:
 - Hint is an actionable next step (can mention CI secrets, `.gitignore`, config).
 - Infos should not fail `--fail-on warning` (only `info` threshold catches them).
 - Deterministic: iterate `self.vars` (BTreeMap) or sort before pushing.
+- Unknown is not unused: unresolved C# config sections and dynamic reads suppress
+  `unused-example`; commented `.env.example` alternatives suppress `missing-example`
+  (and are not validated). Project-specific exceptions belong in `envpilot.toml`
+  fields, not built-in name lists.
 
 ## 3. Optional automatic fix
 

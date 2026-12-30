@@ -52,6 +52,9 @@ pub struct CodeScan {
     /// Configuration sections bound wholesale (C# `GetSection("Booking")`).
     #[serde(default)]
     pub sections: Vec<CodeSection>,
+    /// Config accesses whose key could not be resolved statically.
+    #[serde(default)]
+    pub unknown_sections: Vec<ReadRef>,
 }
 
 struct EnvVisitor<'a> {
@@ -517,12 +520,18 @@ pub fn scan_file(file: &str, source_text: &str, source_type: SourceType) -> Code
         dynamic: visitor.dynamic,
         hints: visitor.hints,
         sections: Vec::new(),
+        unknown_sections: Vec::new(),
     }
 }
 
 /// Scans any supported source language. JS/TS uses oxc; Python, Go, Rust and C#
 /// use the focused regex scanners in `languages.rs`.
-pub fn scan_any(file: &str, source_text: &str, source_type: SourceType) -> CodeScan {
+pub fn scan_any(
+    file: &str,
+    source_text: &str,
+    source_type: SourceType,
+    csharp_constants: &BTreeMap<String, String>,
+) -> CodeScan {
     match std::path::Path::new(file)
         .extension()
         .and_then(|ext| ext.to_str())
@@ -532,7 +541,7 @@ pub fn scan_any(file: &str, source_text: &str, source_type: SourceType) -> CodeS
         Some("py") => languages::scan_python(file, source_text),
         Some("go") => languages::scan_go(file, source_text),
         Some("rs") => languages::scan_rust(file, source_text),
-        Some("cs") => languages::scan_csharp(file, source_text),
+        Some("cs") => languages::scan_csharp_with_constants(file, source_text, csharp_constants),
         _ => scan_file(file, source_text, source_type),
     }
 }

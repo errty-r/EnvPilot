@@ -110,6 +110,34 @@ fn is_builtin_read(source: &str, name: &str) -> bool {
     false
 }
 
+fn is_framework_variable(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("aspnetcore_")
+        || lower.starts_with("dotnet_")
+        || lower.starts_with("logging__")
+        || lower == "allowedhosts"
+}
+
+fn alias_value(map: &BTreeMap<String, String>, name: &str) -> Option<String> {
+    map.get(name).cloned().or_else(|| {
+        map.iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.clone())
+    })
+}
+
+fn appsettings_value<'a>(
+    settings: &'a BTreeMap<String, serde_json::Value>,
+    name: &str,
+) -> Option<&'a serde_json::Value> {
+    settings.get(name).or_else(|| {
+        settings
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value)
+    })
+}
+
 fn is_truthy(value: &str) -> bool {
     let v = value.trim().to_ascii_lowercase();
     matches!(v.as_str(), "1" | "true" | "yes" | "on")
@@ -456,14 +484,20 @@ impl Ctx {
             for d in &self.ci.decls {
                 provided.insert(d.var.clone());
             }
-            let read_names: Vec<String> = self
-                .vars
-                .iter()
-                .filter(|(name, a)| {
-                    a.report.presence.code && self.required_read_vars.contains(*name)
-                })
-                .map(|(n, _)| n.clone())
-                .collect();
+            let ci_required = self.config.ci_required.clone();
+            let read_names: Vec<String> = if !ci_required.is_empty() {
+                ci_required
+            } else if self.ci.has_runtime_github {
+                self.vars
+                    .iter()
+                    .filter(|(name, a)| {
+                        a.report.presence.code && self.required_read_vars.contains(*name)
+                    })
+                    .map(|(n, _)| n.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            };
             for name in read_names {
                 if provided.contains(&name) {
                     continue;
@@ -482,7 +516,7 @@ impl Ctx {
                     col,
                     Some("github"),
                     format!("`{name}` is read in code but not provided by CI"),
-                    Some("Define it in workflow `env`, reference `${{ secrets.NAME }}` / `${{ vars.NAME }}`, or ignore this rule"),
+                    Some("Define it in workflow `env`, reference `${{ secrets.NAME }}` / `${{ vars.NAME }}`, or list it in ci_required when CI runs integration tests"),
                 );
             }
         }
@@ -499,7 +533,15 @@ impl Ctx {
                         || self.ci.usages.contains(*name)
                         || self.config.required.contains(*name)
                         || self.config.types.contains_key(*name);
-                    a.report.presence.example && !a.report.presence.local && used
+                    a.report.presence.example
+                        && !a.report.presence.local
+                        && used
+                        && !is_framework_variable(name)
+                        && !self
+                            .config
+                            .local_optional
+                            .iter()
+                            .any(|optional| optional.as_str() == name.as_str())
                 })
                 .map(|(n, _)| n.clone())
                 .collect();
@@ -548,7 +590,7 @@ impl Ctx {
         }
 
         // --- Unused keys in .env.example -----------------------------------------
-        let has_dynamic = !self.code.dynamic.is_empty();
+        let has_dynamic = !self.code.dynamic.is_empty() || !self.code.unknown_sections.is_empty();
         let example_vars: Vec<String> = self
             .vars
             .iter()
@@ -566,7 +608,8 @@ impl Ctx {
                 || self.interp_vars.contains(&name)
                 || self.ci.usages.contains(&name)
                 || self.config.required.contains(&name)
-                || self.config.types.contains_key(&name);
+                || self.config.types.contains_key(&name)
+                || is_framework_variable(&name);
             if used {
                 continue;
             }
@@ -766,10 +809,33 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         }
     };
 
-    let sources = scanner::discover_config_sources(&root, &config.exclude);
+    let sources = scanner::discover_config_sources(&root, &config);
     let compose = scanner::scan_compose_sources(&sources.compose);
     let ci = scanner::scan_ci_sources(&root, &sources);
-    let code = scanner::scan_code(&root, &config.exclude);
+    let mut code = scanner::scan_code(&root, &config.exclude);
+    let appsettings = scanner::discover_appsettings(&root, &config.exclude);
+    for (name, file) in scanner::discover_library_vars(&root, &config.exclude) {
+        code.reads.push(crate::code::CodeRead {
+            name,
+            file,
+            line: 1,
+            column: 1,
+            source: "library:PackageReference".to_string(),
+            optional: true,
+        });
+    }
+    for name in &config.extra_variables {
+        if !name.is_empty() {
+            code.reads.push(crate::code::CodeRead {
+                name: name.clone(),
+                file: "envpilot.toml".to_string(),
+                line: 1,
+                column: 1,
+                source: "config:extra-variable".to_string(),
+                optional: true,
+            });
+        }
+    }
     let git = GitInfo::discover(&root);
 
     let mut vars: BTreeMap<String, Acc> = BTreeMap::new();
@@ -786,7 +852,9 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
             config_reads.push(read);
             continue;
         }
-        let acc = new_acc(&mut vars, &read.name);
+        let target_name =
+            alias_value(&config.variable_aliases, &read.name).unwrap_or_else(|| read.name.clone());
+        let acc = new_acc(&mut vars, &target_name);
         acc.report.reads.push(ReadRef {
             file: read.file.clone(),
             line: read.line,
@@ -795,7 +863,7 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         });
         acc.report.presence.code = true;
         if !read.optional {
-            required_read_vars.insert(read.name.clone());
+            required_read_vars.insert(target_name);
         }
     }
 
@@ -955,11 +1023,13 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
 
     // Resolve C# configuration keys against declared variables without case sensitivity.
     for read in &config_reads {
+        let desired =
+            alias_value(&config.variable_aliases, &read.name).unwrap_or_else(|| read.name.clone());
         let resolved = vars
             .keys()
-            .find(|name| name.eq_ignore_ascii_case(&read.name))
+            .find(|name| name.eq_ignore_ascii_case(&desired))
             .cloned()
-            .unwrap_or_else(|| read.name.clone());
+            .unwrap_or(desired);
         let acc = new_acc(&mut vars, &resolved);
         if !acc.report.reads.iter().any(|r| {
             r.file == read.file
@@ -975,14 +1045,17 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
             });
         }
         acc.report.presence.code = true;
-        if !read.optional {
+        let has_appsettings_default = appsettings_value(&appsettings, &acc.report.name).is_some();
+        if !read.optional && !has_appsettings_default {
             required_read_vars.insert(acc.report.name.clone());
         }
     }
 
     // C# GetSection("Booking") binds every `Booking__*` key in the env files.
     for section in &code.sections {
-        let prefix = section.prefix.to_ascii_lowercase();
+        let aliased_prefix = alias_value(&config.section_aliases, &section.prefix)
+            .unwrap_or_else(|| section.prefix.clone());
+        let prefix = aliased_prefix.to_ascii_lowercase();
         let child_prefix = format!("{prefix}__");
         let matched: Vec<String> = vars
             .keys()
@@ -1008,7 +1081,9 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
                     source: section.source.clone(),
                 });
             }
-            required_read_vars.insert(name);
+            if appsettings_value(&appsettings, &name).is_none() {
+                required_read_vars.insert(name);
+            }
         }
     }
 
@@ -1072,7 +1147,25 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
             }
         }
         if acc.report.value_type.is_none() {
-            if let Some(vt) = infer_type(&acc.report.name, &concrete) {
+            let inferred_from_appsettings = match appsettings_value(&appsettings, &acc.report.name)
+            {
+                Some(serde_json::Value::Bool(_)) => Some(ValueType::Bool),
+                Some(serde_json::Value::Number(_)) => {
+                    let upper = acc.report.name.to_ascii_uppercase();
+                    Some(if upper == "PORT" || upper.ends_with("_PORT") {
+                        ValueType::Port
+                    } else {
+                        ValueType::Int
+                    })
+                }
+                Some(serde_json::Value::String(text)) if !text.trim().is_empty() => {
+                    infer_type(&acc.report.name, &[text.as_str()])
+                }
+                _ => None,
+            };
+            if let Some(vt) =
+                inferred_from_appsettings.or_else(|| infer_type(&acc.report.name, &concrete))
+            {
                 acc.report.value_type = Some(vt);
                 acc.report.type_source = Some("inferred".into());
             }

@@ -195,8 +195,17 @@ required = ["DATABASE_URL"]
 # Suppress by rule ("unused-example") or rule + variable ("missing-ci:OPTIONAL").
 ignore = ["missing-ci:OPTIONAL"]
 
-# Paths excluded from code scanning, relative to the project root.
+# Paths excluded from code scanning and config discovery, relative to the root.
 exclude = ["vendor"]
+
+# Workspace project directories and extra Compose files (relative to the root).
+projects = ["gateway/identity", "management"]
+compose = ["../infrastructure/docker-compose.yml"]
+
+# CI/local/library controls.
+ci_required = ["DATABASE_URL"]     # checked even when CI only runs unit tests
+local_optional = ["SENTRY_DSN"]    # never required in local env files
+extra_variables = ["CUSTOM_LIB_KEY"]
 
 [types]
 PORT = "port"                 # string | int | port | url | bool | email
@@ -206,6 +215,13 @@ NODE_ENV = { enum = ["development", "test", "production"] }
 [severity]
 missing-ci = "info"           # error | warning | info
 unused-example = "error"
+
+# Project-specific aliases (optional).
+[section_aliases]
+Settings = "Booking"          # GetSection("Settings") binds Booking__*
+
+[variable_aliases]
+DB_URL = "DATABASE_URL"       # code/example references map to DATABASE_URL
 ```
 
 Validate it with `envpilot config validate .` — invalid configs are reported as
@@ -260,10 +276,39 @@ schemas, Compose bindings). Remove or ignore such keys manually after review.
 Run `envpilot check <workspace-root>` from a directory that is not itself a git
 repository: config discovery walks nested services (skipping `exclude` prefixes),
 finds their `.env*`, Compose, Dockerfile and CI files, and `--changed-only` unions
-changes from nested git repositories. Compose files in sibling directories/repos
-are included when they are under the workspace root, and C# `GetSection("Booking")`
-binds `Booking__*` variables. Fixes resolve the nearest nested `.env.example` /
-local env file instead of always targeting the root.
+changes from nested git repositories. Set `projects = [...]` in the root
+`envpilot.toml` to limit discovery to listed project directories, and `compose =
+[...]` to include Compose files from a sibling repository (for example
+`../infrastructure/docker-compose.yml`). Fixes resolve the nearest nested
+`.env.example` / local env file instead of always targeting the root.
+
+### ASP.NET Core and C# configuration
+
+EnvPilot understands `IConfiguration` reads and maps them to double-underscore env
+variables:
+
+- `Configuration["Booking:Window"]`, `GetValue<bool>("ApplyMigrations")`,
+  `GetConnectionString("Postgres")` → `ConnectionStrings__Postgres`;
+- `GetSection("Booking")`, `GetSection(...).Bind(...)`, `.Get<T>()` and
+  `Configure<T>(configuration.GetSection(...))` bind every `Booking__*` key;
+- C# string constants such as `BookingOptions.SectionName` are resolved across
+  project files;
+- `appsettings*.json` files are read for defaults and type hints (`Section:Property`
+  ↔ `Section__Property`), so keys with appsettings defaults are treated as optional
+  in env files;
+- framework variables (`ASPNETCORE_*`, `DOTNET_*`, `Logging__*`, `AllowedHosts`) and
+  known library variables from `PackageReference` (for example MediatR →
+  `MEDIATR_LICENSE_KEY`) are recognised as used;
+- commented-out alternatives in `.env.example` (`# ConnectionStrings__Postgres=...`)
+  document optional variables without producing `missing-example`;
+- unresolved config sections suppress `unused-example` instead of guessing;
+- `local_optional = [...]` and `extra_variables = [...]` cover project-specific
+  optional/local and library variables, and `[section_aliases]` /
+  `[variable_aliases]` map project-specific names.
+
+Unit-test-only CI workflows (no `services:`, Docker Compose/run, integration/E2E or
+app start commands) no longer trigger `missing-ci` for every code read; use
+`ci_required = [...]` to require specific variables in CI explicitly.
 
 ---
 
