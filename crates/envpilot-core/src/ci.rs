@@ -13,6 +13,10 @@ pub struct CiScan {
     pub errors: Vec<SourceError>,
     /// True when the workflow appears to run the application, integration or E2E tests.
     pub runtime: bool,
+    /// True when a workflow step runs a test runner (which manages e.g. NODE_ENV).
+    pub test_runner: bool,
+    /// Variables set inline in workflow shell commands (KEY=value cmd, export, GITHUB_ENV).
+    pub run_env: BTreeSet<String>,
 }
 
 fn collect_scalars<'a>(node: &'a YNode, out: &mut Vec<&'a YNode>) {
@@ -72,25 +76,54 @@ fn scalar_with_offset(node: &YNode, text: &str, offset: usize) -> (u32, u32) {
     }
 }
 
-fn github_runs_runtime(content: &str) -> bool {
-    let lower = content.to_ascii_lowercase();
+fn inline_env_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?:^|[\s;&|])(?:export\s+|env\s+)?([A-Z][A-Z0-9_]*)=(?:"[^"]*"|'[^']*'|[^\s;&|]+)"#,
+        )
+        .unwrap()
+    })
+}
+
+fn script_runs_tests(script: &str) -> bool {
+    let lower = script.to_ascii_lowercase();
     [
-        "services:",
+        "bun test",
+        "npm test",
+        "npm run test",
+        "pnpm test",
+        "pnpm run test",
+        "yarn test",
+        "jest",
+        "vitest",
+        "pytest",
+        "go test",
+        "cargo test",
+        "dotnet test",
+        "mvn test",
+        "gradle test",
+        "playwright test",
+        "cypress run",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+fn script_runs_runtime(script: &str) -> bool {
+    let lower = script.to_ascii_lowercase();
+    [
         "docker compose",
         "docker-compose",
         "docker run",
-        "integration",
-        "e2e",
-        "end-to-end",
-        "testcontainers",
-        "migrate",
-        "migration",
         "dotnet run",
         "npm start",
         "npm run start",
         "pnpm start",
+        "pnpm run start",
         "yarn start",
         "bun start",
+        "bun run start",
         "go run",
         "cargo run",
         "uvicorn",
@@ -98,19 +131,38 @@ fn github_runs_runtime(content: &str) -> bool {
         "flask run",
         "php artisan serve",
         "rails server",
-        "playwright",
-        "cypress",
+        "next start",
+        "vite preview",
+        "integration",
+        "e2e",
+        "end-to-end",
+        "testcontainers",
+        "migrate",
+        "migration",
+        "alembic upgrade",
+        "prisma db",
+        "playwright test",
+        "cypress run",
     ]
     .iter()
     .any(|marker| lower.contains(marker))
 }
 
+fn scan_run_script(script: &str, scan: &mut CiScan) {
+    for caps in inline_env_re().captures_iter(script) {
+        scan.run_env.insert(caps[1].to_string());
+    }
+    if script_runs_tests(script) {
+        scan.test_runner = true;
+    }
+    if script_runs_runtime(script) {
+        scan.runtime = true;
+    }
+}
+
 /// Scans a GitHub Actions workflow file. `file` is relative to the project root.
 pub fn scan_github(file: &str, content: &str) -> CiScan {
-    let mut scan = CiScan {
-        runtime: github_runs_runtime(content),
-        ..Default::default()
-    };
+    let mut scan = CiScan::default();
     let root = match yaml::parse(content) {
         Ok(Some(root)) => root,
         Ok(None) => return scan,
@@ -147,6 +199,9 @@ pub fn scan_github(file: &str, content: &str) -> CiScan {
     }
     if let Some(jobs) = root.get("jobs").and_then(|j| j.as_map()) {
         for (job_key, job_node) in jobs {
+            if job_node.get("services").is_some() {
+                scan.runtime = true;
+            }
             if let Some(env) = job_node.get("env") {
                 github_env_map(
                     env,
@@ -164,6 +219,9 @@ pub fn scan_github(file: &str, content: &str) -> CiScan {
                             Some(&format!("job:{}:step:{}", job_key.name, idx + 1)),
                             &mut scan.decls,
                         );
+                    }
+                    if let Some(script) = step.get("run").and_then(|r| r.scalar()) {
+                        scan_run_script(script, &mut scan);
                     }
                 }
             }
@@ -418,5 +476,41 @@ test_job:
         assert!(scan.usages.contains("GLOBAL_VAR"));
         assert!(scan.usages.contains("JOB_VAR"));
         assert!(!scan.usages.contains("CI_COMMIT_SHA"));
+    }
+
+    #[test]
+    fn scans_workflow_commands_for_runtime_tests_and_inline_env() {
+        let runtime = r#"
+name: CI
+on: [push]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: bun test
+      - run: |
+          API_TOKEN=ci-token docker compose up -d
+"#;
+        let scan = scan_github(".github/workflows/ci.yml", runtime);
+        assert!(scan.runtime);
+        assert!(scan.test_runner);
+        assert!(scan.run_env.contains("API_TOKEN"));
+        assert_eq!(scan.errors.len(), 0);
+
+        let unit = r#"
+name: CI
+on: [push]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          export NODE_ENV=test
+          bun test
+"#;
+        let scan = scan_github(".github/workflows/unit.yml", unit);
+        assert!(!scan.runtime);
+        assert!(scan.test_runner);
+        assert!(scan.run_env.contains("NODE_ENV"));
     }
 }

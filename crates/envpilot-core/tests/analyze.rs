@@ -1166,3 +1166,58 @@ DB_URL = "DATABASE_URL"
     let port = result.variables.iter().find(|v| v.name == "PORT").unwrap();
     assert!(port.presence.compose);
 }
+
+#[test]
+fn missing_ci_considers_commands_test_mode_and_runner_variables() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        ".env.example",
+        "NODE_ENV=development\nDB_PASSWORD=placeholder\nTEST_ONLY=1\nAPI_TOKEN=placeholder\n",
+    );
+    write(
+        root,
+        "src/app.ts",
+        "console.log(process.env.NODE_ENV, process.env.DB_PASSWORD, process.env.API_TOKEN);\n",
+    );
+    write(
+        root,
+        "tests/app.test.ts",
+        "console.log(process.env.TEST_ONLY);\n",
+    );
+    write(
+        root,
+        ".github/workflows/ci.yml",
+        r#"name: CI
+on: [push]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: bun test
+      - run: |
+          API_TOKEN=ci-token docker compose up -d
+"#,
+    );
+    let result = analyze_project(root);
+    let vars: Vec<&str> = rules_for(&result, "missing-ci")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    // NODE_ENV is managed by the test runner, TEST_ONLY is read only in tests,
+    // API_TOKEN is provided inline by a workflow command.
+    assert_eq!(vars, vec!["DB_PASSWORD"]);
+
+    write(
+        root,
+        "envpilot.toml",
+        "ignore = [\"missing-ci:DB_PASSWORD\"]\n",
+    );
+    let result = analyze_project(root);
+    assert!(
+        rules_for(&result, "missing-ci").is_empty(),
+        "{:?}",
+        result.findings
+    );
+}

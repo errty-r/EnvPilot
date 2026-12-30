@@ -253,7 +253,7 @@ and the Settings overlay in the TUI previews changes live (`s` saves).
 | `duplicate-key` | warning | env | The same key defined more than once in a dotenv file. |
 | `missing-example` | warning | env | A variable used in code/Compose is not declared in `.env.example`. |
 | `missing-local` | warning | env | A used variable is declared in `.env.example` but not set locally. |
-| `missing-ci` | warning | ci | A variable read in code is not provided by GitHub Actions. |
+| `missing-ci` | warning | ci | A variable needed by a runtime/integration/E2E GitHub Actions workflow is not provided by CI. |
 | `missing-required` | error | config | A `required` variable is missing from local env files. |
 | `required-empty` | warning | env | A required/typed variable is empty locally. |
 | `unused-example` | warning | env | A key in `.env.example` is never read in code/CI/Compose. |
@@ -306,9 +306,19 @@ variables:
   optional/local and library variables, and `[section_aliases]` /
   `[variable_aliases]` map project-specific names.
 
-Unit-test-only CI workflows (no `services:`, Docker Compose/run, integration/E2E or
-app start commands) no longer trigger `missing-ci` for every code read; use
-`ci_required = [...]` to require specific variables in CI explicitly.
+`missing-ci` only applies to variables actually needed by processes launched in CI:
+
+- unit-test-only workflows (no `services:`, Docker Compose/run, integration/E2E or
+  app start commands) do not trigger `missing-ci` for every code read;
+- variables read only in test files (`tests/`, `*.test.ts`, `*_test.go`, ...) are
+  ignored for `missing-ci`;
+- `KEY=value` assignments and `export KEY=value` in workflow `run:` scripts count
+  as CI-provided values (including `$GITHUB_ENV` patterns);
+- runner-managed variables (`CI`, `GITHUB_*`, `RUNNER_*`, `ACTIONS_*`) and test
+  runner variables (e.g. `NODE_ENV`, `JEST_WORKER_ID`, `PYTEST_CURRENT_TEST`) do
+  not need declarations when a test runner runs;
+- use `ci_required = [...]` to require specific variables even in unit-only CI, and
+  `ignore = ["missing-ci:VARIABLE"]` for explicit project exceptions.
 
 ---
 

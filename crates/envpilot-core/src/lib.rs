@@ -110,6 +110,59 @@ fn is_builtin_read(source: &str, name: &str) -> bool {
     false
 }
 
+fn is_test_file(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let parts: Vec<&str> = lower.split(['/', '\\']).collect();
+    if parts.iter().any(|part| {
+        matches!(
+            *part,
+            "test"
+                | "tests"
+                | "__tests__"
+                | "spec"
+                | "specs"
+                | "e2e"
+                | "cypress"
+                | "playwright"
+                | "fixtures"
+                | "mocks"
+                | "__mocks__"
+        )
+    }) {
+        return true;
+    }
+    let file = parts.last().copied().unwrap_or("");
+    file.contains(".test.")
+        || file.contains(".spec.")
+        || file.contains("_test.")
+        || file.contains(".tests.")
+        || file.starts_with("test_")
+        || file == "conftest.py"
+        || file.contains("jest.config")
+        || file.contains("vitest.config")
+        || file.contains("setuptests")
+        || file.contains("test-utils")
+}
+
+fn is_runner_managed_variable(name: &str) -> bool {
+    const PREFIXES: &[&str] = &["GITHUB_", "RUNNER_", "ACTIONS_", "GITLAB_", "CI_", "npm_"];
+    name == "CI" || PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+}
+
+fn is_test_runner_variable(name: &str) -> bool {
+    matches!(
+        name,
+        "NODE_ENV"
+            | "BABEL_ENV"
+            | "JEST_WORKER_ID"
+            | "VITEST"
+            | "VITEST_POOL_ID"
+            | "PYTEST_CURRENT_TEST"
+            | "PYTEST_VERSION"
+            | "RUST_BACKTRACE"
+    )
+}
+
 fn is_framework_variable(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.starts_with("aspnetcore_")
@@ -162,6 +215,8 @@ struct Ctx {
     compose_required_vars: BTreeSet<String>,
     /// Variables with at least one non-optional code read.
     required_read_vars: BTreeSet<String>,
+    /// Variables with at least one non-optional read outside test files.
+    required_ci_vars: BTreeSet<String>,
     /// Build step: was the configuration readable at all?
     local_paths: Vec<String>,
 }
@@ -481,6 +536,7 @@ impl Ctx {
         // --- Missing from CI (only when GitHub workflows exist) ------------------
         if self.ci.has_github {
             let mut provided: BTreeSet<String> = self.ci.usages.clone();
+            provided.extend(self.ci.run_env.iter().cloned());
             for d in &self.ci.decls {
                 provided.insert(d.var.clone());
             }
@@ -491,7 +547,7 @@ impl Ctx {
                 self.vars
                     .iter()
                     .filter(|(name, a)| {
-                        a.report.presence.code && self.required_read_vars.contains(*name)
+                        a.report.presence.code && self.required_ci_vars.contains(*name)
                     })
                     .map(|(n, _)| n.clone())
                     .collect()
@@ -499,7 +555,10 @@ impl Ctx {
                 Vec::new()
             };
             for name in read_names {
-                if provided.contains(&name) {
+                if provided.contains(&name)
+                    || is_runner_managed_variable(&name)
+                    || (self.ci.has_test_runner_github && is_test_runner_variable(&name))
+                {
                     continue;
                 }
                 let (file, line, col) = self
@@ -607,6 +666,7 @@ impl Ctx {
                 || acc.report.presence.dockerfile
                 || self.interp_vars.contains(&name)
                 || self.ci.usages.contains(&name)
+                || self.ci.run_env.contains(&name)
                 || self.config.required.contains(&name)
                 || self.config.types.contains_key(&name)
                 || is_framework_variable(&name);
@@ -843,6 +903,7 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
     // Code reads. C# configuration reads are deferred until env sources are loaded so
     // their case-insensitive variable names can be matched to existing declarations.
     let mut required_read_vars: BTreeSet<String> = BTreeSet::new();
+    let mut required_ci_vars: BTreeSet<String> = BTreeSet::new();
     let mut config_reads: Vec<&crate::code::CodeRead> = Vec::new();
     for read in &code.reads {
         if is_builtin_read(&read.source, &read.name) {
@@ -863,7 +924,10 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         });
         acc.report.presence.code = true;
         if !read.optional {
-            required_read_vars.insert(target_name);
+            required_read_vars.insert(target_name.clone());
+            if !is_test_file(&read.file) {
+                required_ci_vars.insert(target_name);
+            }
         }
     }
 
@@ -1048,6 +1112,9 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         let has_appsettings_default = appsettings_value(&appsettings, &acc.report.name).is_some();
         if !read.optional && !has_appsettings_default {
             required_read_vars.insert(acc.report.name.clone());
+            if !is_test_file(&read.file) {
+                required_ci_vars.insert(acc.report.name.clone());
+            }
         }
     }
 
@@ -1082,7 +1149,10 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
                 });
             }
             if appsettings_value(&appsettings, &name).is_none() {
-                required_read_vars.insert(name);
+                required_read_vars.insert(name.clone());
+                if !is_test_file(&section.file) {
+                    required_ci_vars.insert(name);
+                }
             }
         }
     }
@@ -1203,6 +1273,7 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         interp_required,
         compose_required_vars,
         required_read_vars,
+        required_ci_vars,
         local_paths,
     };
     ctx.interp = ctx.compose.interpolations.clone();

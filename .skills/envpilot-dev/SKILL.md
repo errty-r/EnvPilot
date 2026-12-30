@@ -167,6 +167,11 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   alternatives are general mechanisms; project specifics belong in `envpilot.toml`
   (`projects`, `compose`, `ci_required`, `local_optional`, `extra_variables`,
   `[section_aliases]`, `[variable_aliases]`), never hard-coded in envpilot.
+- `missing-ci` is scoped to CI processes: `ci::scan_github` parses workflow `run:`
+  scripts for runtime/test commands and inline `KEY=value`/`export` assignments;
+  test-only files are excluded from `required_ci_vars`; runner/test-runner managed
+  variables are skipped; `ci_required` and `ignore = ["missing-ci:VAR"]` control
+  exceptions.
 - `fixtures/basic/.env.local` is intentionally committed (negated in root
   `.gitignore`) and is used by both Rust and TS tests. Do not mutate fixtures in
   tests — copy them to a temp directory first.

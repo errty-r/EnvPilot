@@ -204,7 +204,14 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   assignments in `.env.example` count as documented alternatives (presence only, no
   validation/missing findings). Compose `${VAR:-default}` references do not require
   local variables. `missing-ci` only checks runtime/integration/E2E workflows
-  (heuristic markers) or the explicit `ci_required` list.
+  (`services:`, Compose/run, integration/E2E/migrate/app-start commands) or the
+  explicit `ci_required` list. The GitHub workflow scanner parses `run:` scripts:
+  inline `KEY=value`/`export` assignments become provided variables, test runners
+  flag `test_runner`, and test-only source files (`tests/`, `*.test.*`, `*_test.*`,
+  etc.) are excluded from `required_ci_vars`. Runner-managed (`CI`, `GITHUB_*`,
+  `RUNNER_*`, `ACTIONS_*`) and test-runner-managed variables (`NODE_ENV`, etc.)
+  are never required by `missing-ci`; `ignore = ["missing-ci:VAR"]` remains the
+  explicit config escape hatch.
   Reads carry an `optional` flag (fallback `??`/`||`, destructuring defaults,
   `.get`/`LookupEnv`/`.unwrap_or`/`??`) and JS/Python/Go/Rust/C# produce type hints
   (`Number`/`Boolean`/comparisons/`int()`/`strconv`/`.parse::<T>()`/`int.Parse`).

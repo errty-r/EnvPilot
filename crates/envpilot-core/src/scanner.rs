@@ -469,6 +469,10 @@ pub struct CiAll {
     pub has_gitlab: bool,
     /// At least one GitHub workflow runs the app/integration/E2E work.
     pub has_runtime_github: bool,
+    /// At least one GitHub workflow step runs a test runner.
+    pub has_test_runner_github: bool,
+    /// Variables set inline in GitHub workflow shell commands.
+    pub run_env: BTreeSet<String>,
     /// GitLab CI files pulled in through `include: local`.
     pub included_files: Vec<String>,
 }
@@ -521,6 +525,8 @@ pub fn scan_ci_sources(root: &Path, sources: &ConfigSources) -> CiAll {
     for src in &sources.github {
         let scan = ci::scan_github(&src.rel, &src.content);
         all.has_runtime_github |= scan.runtime;
+        all.has_test_runner_github |= scan.test_runner;
+        all.run_env.extend(scan.run_env);
         all.decls.extend(scan.decls);
         all.usages.extend(scan.usages);
         all.errors.extend(scan.errors);
