@@ -19,13 +19,22 @@ const dist = join(root, "dist");
 mkdirSync(dist, { recursive: true });
 
 const skipRust = process.argv.includes("--skip-rust");
+const rustTarget = process.env.RUST_TARGET?.trim() || undefined;
+const bunTarget = process.env.BUN_TARGET?.trim() || undefined;
 if (!skipRust) {
-  console.log("▸ building Rust engine (release)…");
-  await $`cargo build --release -p envpilot-engine`;
+  console.log(`▸ building Rust engine (release${rustTarget ? ` for ${rustTarget}` : ""})…`);
+  if (rustTarget) {
+    await $`cargo build --release -p envpilot-engine --target ${rustTarget}`;
+  } else {
+    await $`cargo build --release -p envpilot-engine`;
+  }
 }
 
-const exe = process.platform === "win32" ? ".exe" : "";
-const engineSrc = join(root, "target", "release", `envpilot-engine${exe}`);
+const exe =
+  bunTarget?.includes("windows") || (!bunTarget && process.platform === "win32") ? ".exe" : "";
+const engineSrc = rustTarget
+  ? join(root, "target", rustTarget, "release", `envpilot-engine${exe}`)
+  : join(root, "target", "release", `envpilot-engine${exe}`);
 const engineDebug = join(root, "target", "debug", `envpilot-engine${exe}`);
 const source = existsSync(engineSrc) ? engineSrc : engineDebug;
 if (!existsSync(source)) {
@@ -39,15 +48,33 @@ const compileTargets: Array<{ entry: string; out: string }> = [
 ];
 
 for (const target of compileTargets) {
-  console.log(`▸ AOT-compiling ${target.out}…`);
+  console.log(`▸ ${bunTarget ? `cross-compiling ${bunTarget}` : "AOT-compiling"} ${target.out}…`);
   const outfile = join(dist, `${target.out}${exe}`);
   rmSync(outfile, { force: true });
-  await $`bun build ${target.entry} --compile --aot --minify --outfile ${outfile}`.quiet();
-  if (process.platform !== "win32") chmodSync(outfile, 0o755);
+  const args = [
+    "build",
+    target.entry,
+    "--compile",
+    ...(bunTarget ? ["--target", bunTarget] : ["--aot"]),
+    "--minify",
+    "--outfile",
+    outfile,
+  ];
+  const result = Bun.spawnSync([process.execPath, ...args], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (result.exitCode !== 0) {
+    console.error(result.stderr.toString());
+    console.error(result.stdout.toString());
+    process.exit(1);
+  }
+  if (exe === "") chmodSync(outfile, 0o755);
 }
 
 copyFileSync(source, join(dist, `envpilot-engine${exe}`));
-if (process.platform !== "win32") chmodSync(join(dist, `envpilot-engine${exe}`), 0o755);
+if (exe === "") chmodSync(join(dist, `envpilot-engine${exe}`), 0o755);
 
 console.log("✔ dist ready:");
 for (const name of ["envpilot", "envpilot-tui", "envpilot-engine"]) {

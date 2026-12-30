@@ -31,16 +31,20 @@ function cargoVersion(): string {
   return version;
 }
 
-function nativeTarget(): string {
+function hostTarget(): string | undefined {
   if (process.platform === "linux" && process.arch === "x64") return "x86_64-unknown-linux-gnu";
   if (process.platform === "darwin" && process.arch === "arm64") return "aarch64-apple-darwin";
   if (process.platform === "darwin" && process.arch === "x64") return "x86_64-apple-darwin";
   if (process.platform === "win32" && process.arch === "x64") return "x86_64-pc-windows-msvc";
+  return undefined;
+}
+
+const host = hostTarget();
+const target = process.argv[2] ?? process.env.TARGET ?? host;
+if (!target) {
   console.error(`unsupported host ${process.platform}/${process.arch}; pass the target explicitly`);
   process.exit(1);
 }
-
-const target = process.argv[2] ?? process.env.TARGET ?? nativeTarget();
 const version = cargoVersion();
 const tag = `v${version}`;
 const isWindows = target.includes("windows");
@@ -68,13 +72,18 @@ for (const name of binaries) {
 }
 
 const cli = join(dist, `envpilot${exe}`);
+const cliCommand = target === host ? [cli] : ["bun", join(root, "packages/cli/src/index.ts")];
 const completions: Array<[string, string]> = [
   ["bash", "envpilot.bash"],
   ["zsh", "_envpilot"],
   ["fish", "envpilot.fish"],
 ];
 for (const [shell, file] of completions) {
-  const result = Bun.spawnSync([cli, "completions", shell], { stdout: "pipe", stderr: "pipe" });
+  const result = Bun.spawnSync([...cliCommand, "completions", shell], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   if (result.exitCode !== 0) {
     console.error(`failed to generate ${shell} completions: ${result.stderr.toString()}`);
     process.exit(1);

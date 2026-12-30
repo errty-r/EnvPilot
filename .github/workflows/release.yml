@@ -45,8 +45,10 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: macos-15-intel
             target: x86_64-apple-darwin
-          - os: macos-26
+          - os: macos-15-intel
             target: aarch64-apple-darwin
+            rust_target: aarch64-apple-darwin
+            bun_target: bun-darwin-arm64
           - os: windows-latest
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
@@ -59,9 +61,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
+      - name: Add Rust cross-compilation target
+        if: matrix.rust_target != ''
+        run: rustup target add "${{ matrix.rust_target }}"
       - name: Build binaries (AOT)
+        env:
+          RUST_TARGET: ${{ matrix.rust_target }}
+          BUN_TARGET: ${{ matrix.bun_target }}
         run: bun run compile
       - name: Smoke test CLI
+        if: matrix.bun_target == ''
         shell: bash
         run: |
           ./dist/envpilot check fixtures/basic --fail-on never --no-color > /dev/null
