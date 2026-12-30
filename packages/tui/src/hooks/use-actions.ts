@@ -3,7 +3,14 @@ import { resolve as resolvePath } from "node:path";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { CliRenderer } from "@opentui/core";
 import { SYSTEM_THEME_ID, nextThemeId, resolveThemeSafe } from "@envpilot/config";
-import type { AnalysisResult, EngineClient, Finding, Fix, RuleInfo } from "@envpilot/engine";
+import type {
+  AnalysisResult,
+  EngineClient,
+  EnvGenerateTarget,
+  Finding,
+  Fix,
+  RuleInfo,
+} from "@envpilot/engine";
 import type { Notice } from "../components";
 import { buildCommands } from "../app/commands";
 import type { AppCommand, Overlay } from "../app/types";
@@ -13,6 +20,7 @@ import {
   buildGenerateDetail,
   buildRuleHelpDetail,
   buildVariableDetail,
+  type GenerateTargetInfo,
   type Seg,
 } from "../lib/detail";
 import { buildEditorCommand } from "../lib/editor";
@@ -35,6 +43,23 @@ export interface ActionsDeps {
   appearance: AppearanceState;
   notice: NoticeState;
   onQuit: () => void;
+}
+
+function generateTargets(generation: {
+  target: string;
+  keys: string[];
+  targets?: EnvGenerateTarget[];
+}): GenerateTargetInfo[] {
+  if (generation.targets && generation.targets.length > 0) {
+    return generation.targets.map(({ target, keys }) => ({ target, keys }));
+  }
+  return [{ target: generation.target, keys: generation.keys }];
+}
+
+function generateTitle(targets: GenerateTargetInfo[]): string {
+  return targets.length === 1
+    ? `Generate · ${targets[0]!.target}`
+    : `Generate · ${targets.length} files`;
 }
 
 export function useAppActions({
@@ -346,21 +371,16 @@ export function useAppActions({
     try {
       const response = await client.generateExample(root, false);
       const { generation } = response;
-      if (generation.keys.length === 0) {
-        setGood(`No missing keys — ${generation.target} is up to date`);
+      const targets = generateTargets(generation);
+      if (targets.every((target) => target.keys.length === 0)) {
+        setGood(`No missing keys — ${targets[0]!.target} is up to date`);
         return;
       }
       setNotice(null);
       setOverlay({
         kind: "details",
-        title: `Generate · ${generation.target}`,
-        lines: buildGenerateDetail(
-          generation.target,
-          generation.keys,
-          Math.max(24, width - 4),
-          C,
-          "preview",
-        ),
+        title: generateTitle(targets),
+        lines: buildGenerateDetail(targets, Math.max(24, width - 4), C, "preview"),
       });
     } catch (err) {
       setBad(`Generate failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -372,16 +392,16 @@ export function useAppActions({
     try {
       const response = await client.generateExample(root, false);
       const { generation } = response;
-      if (generation.keys.length === 0) {
-        setGood(`No missing keys — ${generation.target} is up to date`);
+      const targets = generateTargets(generation);
+      if (targets.every((target) => target.keys.length === 0)) {
+        setGood(`No missing keys — ${targets[0]!.target} is up to date`);
         return;
       }
       setResult(response.result);
       setNotice(null);
       setOverlay({
         kind: "generate",
-        target: generation.target,
-        keys: generation.keys,
+        targets,
         busy: false,
         base: response.result,
       });
@@ -397,13 +417,29 @@ export function useAppActions({
     try {
       const response = await client.generateExample(root, true);
       const { generation } = response;
+      const targets = generation.targets?.length
+        ? generation.targets
+        : [
+            {
+              target: generation.target,
+              keys: generation.keys,
+              written: generation.written,
+              ...(generation.backupDir ? { backupDir: generation.backupDir } : {}),
+            },
+          ];
+      const totalKeys = targets.reduce((sum, target) => sum + target.keys.length, 0);
+      const backup = targets.some((target) => Boolean(target.backupDir));
       setResult(response.result);
       setOverlay(null);
-      if (generation.keys.length === 0) {
-        setGood(`${generation.target} is already up to date`);
+      if (totalKeys === 0) {
+        setGood(`${targets[0]!.target} is already up to date`);
+      } else if (targets.length === 1) {
+        setGood(
+          `Added ${pluralize(totalKeys, "key")} to ${targets[0]!.target}${backup ? " · backup created" : ""}`,
+        );
       } else {
         setGood(
-          `Added ${pluralize(generation.keys.length, "key")} to ${generation.target}${generation.backupDir ? " · backup created" : ""}`,
+          `Added ${pluralize(totalKeys, "key")} across ${targets.length} files${backup ? " · backups created" : ""}`,
         );
       }
     } catch (err) {
@@ -570,13 +606,7 @@ export function useAppActions({
   const generateLines: Seg[][] | null =
     overlay?.kind === "generate"
       ? [
-          ...buildGenerateDetail(
-            overlay.target,
-            overlay.keys,
-            Math.max(24, width - 4),
-            C,
-            "confirm",
-          ),
+          ...buildGenerateDetail(overlay.targets, Math.max(24, width - 4), C, "confirm"),
           [],
           overlay.busy
             ? [{ text: "Writing…", color: C.yellow }]

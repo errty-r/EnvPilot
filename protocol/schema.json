@@ -212,6 +212,17 @@
       },
       "additionalProperties": false
     },
+    "EnvGenerateTarget": {
+      "type": "object",
+      "required": ["target", "keys", "written"],
+      "properties": {
+        "target": { "type": "string" },
+        "keys": { "type": "array", "items": { "type": "string" } },
+        "written": { "type": "boolean" },
+        "backupDir": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
     "EnvGenerateResult": {
       "type": "object",
       "required": ["target", "keys", "written"],
@@ -219,7 +230,8 @@
         "target": { "type": "string", "examples": [".env.example"] },
         "keys": { "type": "array", "items": { "type": "string" } },
         "written": { "type": "boolean" },
-        "backupDir": { "type": "string" }
+        "backupDir": { "type": "string" },
+        "targets": { "type": "array", "items": { "$ref": "#/$defs/EnvGenerateTarget" } }
       },
       "additionalProperties": false
     },

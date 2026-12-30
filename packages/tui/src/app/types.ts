@@ -14,8 +14,7 @@ export type Overlay =
   | { kind: "bulk"; ids: string[]; titles: string[]; busy: boolean; error?: string }
   | {
       kind: "generate";
-      target: string;
-      keys: string[];
+      targets: Array<{ target: string; keys: string[] }>;
       busy: boolean;
       error?: string;
       base: AnalysisResult;

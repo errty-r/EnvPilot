@@ -3,32 +3,47 @@ import { pluralize } from "../text";
 import { blankLine, pushWrapped, sectionTitle } from "./primitives";
 import type { Seg } from "./types";
 
+export interface GenerateTargetInfo {
+  target: string;
+  keys: string[];
+}
+
 export function buildGenerateDetail(
-  target: string,
-  keys: string[],
+  targets: GenerateTargetInfo[],
   width: number,
   colors: ThemeColors,
   mode: "preview" | "confirm",
 ): Seg[][] {
   const out: Seg[][] = [];
-  out.push([{ text: target, color: colors.cyan }]);
-  if (keys.length === 0) {
-    out.push([{ text: "No missing keys — the example file is up to date.", color: colors.green }]);
-    return out;
-  }
-  out.push(blankLine());
-  out.push(sectionTitle("Additions", width, colors.border));
-  pushWrapped(
-    out,
-    `${pluralize(keys.length, "key")} will be appended with empty values:`,
-    width,
-    colors.dim,
-  );
-  for (const key of keys) {
-    out.push([
-      { text: "+ ", color: colors.green },
-      { text: `${key}=`, color: colors.text },
-    ]);
+  for (const [index, { target, keys }] of targets.entries()) {
+    if (index > 0) out.push(blankLine());
+    out.push([{ text: target, color: colors.cyan }]);
+    if (keys.length === 0) {
+      out.push([
+        { text: "No missing keys — the example file is up to date.", color: colors.green },
+      ]);
+      continue;
+    }
+    out.push(blankLine());
+    out.push(
+      sectionTitle(
+        targets.length > 1 ? `Additions · ${target}` : "Additions",
+        width,
+        colors.border,
+      ),
+    );
+    pushWrapped(
+      out,
+      `${pluralize(keys.length, "key")} will be appended with empty values:`,
+      width,
+      colors.dim,
+    );
+    for (const key of keys) {
+      out.push([
+        { text: "+ ", color: colors.green },
+        { text: `${key}=`, color: colors.text },
+      ]);
+    }
   }
   out.push(blankLine());
   pushWrapped(

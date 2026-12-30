@@ -176,7 +176,11 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
             fill={fill}
             border={borderMode}
             height={mainHeight}
-            title={`Generate · ${overlay.target}`}
+            title={
+              overlay.targets.length === 1
+                ? `Generate · ${overlay.targets[0]!.target}`
+                : `Generate · ${overlay.targets.length} files`
+            }
             lines={generateLines ?? []}
           />
         </box>

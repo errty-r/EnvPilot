@@ -177,11 +177,19 @@ export interface EnvSyncResult {
   backupDir?: string;
 }
 
+export interface EnvGenerateTarget {
+  target: string;
+  keys: string[];
+  written: boolean;
+  backupDir?: string;
+}
+
 export interface EnvGenerateResult {
   target: string;
   keys: string[];
   written: boolean;
   backupDir?: string;
+  targets?: EnvGenerateTarget[];
 }
 
 export interface GenerateApplyResult {
