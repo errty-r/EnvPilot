@@ -60,7 +60,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install JS dependencies
+        if: matrix.bun_target == ''
         run: bun install --frozen-lockfile
+      - name: Install JS dependencies (cross target)
+        if: matrix.bun_target != ''
+        run: bun install --frozen-lockfile --os=darwin --cpu=arm64
       - name: Add Rust cross-compilation target
         if: matrix.rust_target != ''
         run: rustup target add "${{ matrix.rust_target }}"
