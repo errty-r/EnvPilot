@@ -97,6 +97,47 @@ describe("check --changed-only and baselines", () => {
     expect(parsed.findings.some((f: { rule: string }) => f.rule === "missing-example")).toBe(false);
   });
 
+  test("--changed-only works in a non-git workspace root with nested repositories", async () => {
+    const root = tempDir("envpilot-workspace-");
+    const service = join(root, "service");
+    cpSync(fixture, service, { recursive: true });
+    initGit(service);
+    const clean = await run([
+      "check",
+      root,
+      "--changed-only",
+      "--format",
+      "json",
+      "--fail-on",
+      "never",
+    ]);
+    expect(clean.code).toBe(0);
+    expect(JSON.parse(clean.stdout).findings).toEqual([]);
+
+    writeFileSync(
+      join(service, ".env.local"),
+      "PORT=not-a-port\nAPI_URL=https://api.example.com\n",
+    );
+    const changed = await run([
+      "check",
+      root,
+      "--changed-only",
+      "--format",
+      "json",
+      "--fail-on",
+      "never",
+    ]);
+    expect(changed.code).toBe(0);
+    const parsed = JSON.parse(changed.stdout);
+    expect(parsed.findings.length).toBeGreaterThan(0);
+    expect(
+      parsed.findings.every((finding: { file?: string }) => finding.file === "service/.env.local"),
+    ).toBe(true);
+    expect(
+      parsed.findings.some((finding: { rule: string }) => finding.rule === "invalid-format"),
+    ).toBe(true);
+  });
+
   test("--changed-only fails clearly outside a git repository", async () => {
     const temp = copyFixture();
     const res = await run(["check", temp, "--changed-only", "--fail-on", "never"]);
