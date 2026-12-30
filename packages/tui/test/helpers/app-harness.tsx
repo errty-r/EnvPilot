@@ -351,10 +351,14 @@ export async function captureFrame(setup: Setup): Promise<string> {
 }
 
 export async function waitForText(setup: Setup, text: string): Promise<string> {
-  await Bun.sleep(30);
-  const current = await captureFrame(setup);
-  if (current.includes(text)) return current;
-  return setup.waitForFrame((frame) => frame.includes(text));
+  const deadline = Date.now() + 5000;
+  let frame = "";
+  while (Date.now() < deadline) {
+    await Bun.sleep(15);
+    frame = await captureFrame(setup);
+    if (frame.includes(text)) return frame;
+  }
+  throw new Error(`Timed out waiting for frame text "${text}"\n${frame}`);
 }
 
 type PaneName = "variables" | "files" | "coverage" | "findings" | "rules";

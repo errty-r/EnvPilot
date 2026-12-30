@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   baseFindings,
   buildResult,
-  captureFrame,
   cleanup,
   focusPane,
   goToFindings,
@@ -68,8 +67,8 @@ describe("views: files, rules and variable filtering", () => {
     expect(help).not.toContain("Rule help ·");
     expect(help).toContain("Esc or ? — close help");
     setup.mockInput.pressEscape();
-    await Bun.sleep(30);
-    expect(await captureFrame(setup)).not.toContain("Keyboard shortcuts");
+    const closedHelp = await waitForText(setup, "Source coverage");
+    expect(closedHelp).not.toContain("Keyboard shortcuts");
 
     // Variables and Rules must open the same shortcuts overlay, not a rule popup.
     await focusPane(setup, "variables");
@@ -77,21 +76,21 @@ describe("views: files, rules and variable filtering", () => {
     const variablesHelp = await waitForText(setup, "Keyboard shortcuts");
     expect(variablesHelp).not.toContain("Rule help ·");
     setup.mockInput.pressEscape();
-    await Bun.sleep(30);
+    await waitForText(setup, "Source coverage");
 
     await focusPane(setup, "rules");
     setup.mockInput.pressKey("?");
     const rulesHelp = await waitForText(setup, "Keyboard shortcuts");
     expect(rulesHelp).not.toContain("Rule help ·");
     setup.mockInput.pressEscape();
-    await Bun.sleep(30);
+    await waitForText(setup, "Source coverage");
 
     await focusPane(setup, "files");
     setup.mockInput.pressKey("?");
     const filesHelp = await waitForText(setup, "Keyboard shortcuts");
     expect(filesHelp).not.toContain("Rule help ·");
     setup.mockInput.pressEscape();
-    await Bun.sleep(30);
+    await waitForText(setup, "Source coverage");
 
     await focusPane(setup, "coverage");
     setup.mockInput.pressKey("?");
@@ -120,8 +119,7 @@ describe("views: files, rules and variable filtering", () => {
     setup.mockInput.pressKey("?");
     await waitForText(setup, "Keyboard shortcuts");
     setup.mockInput.pressEscape();
-    await Bun.sleep(30);
-    const afterHelp = await captureFrame(setup);
+    const afterHelp = await waitForText(setup, "Source coverage");
     expect(afterHelp).not.toContain("Keyboard shortcuts");
     expect(afterHelp).not.toContain("Rule help · invalid-format");
     expect(afterHelp).toContain("4: [Findings]");
@@ -140,8 +138,7 @@ describe("views: files, rules and variable filtering", () => {
     expect(details).toContain("Esc close");
 
     setup.mockInput.pressEscape();
-    await Bun.sleep(30);
-    const back = await captureFrame(setup);
+    const back = await waitForText(setup, "Source coverage");
     expect(back).not.toContain("Variable · NODE_ENV");
     expect(back).toContain("1: [Variables] · 3");
   });

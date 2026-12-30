@@ -219,8 +219,7 @@ describe("EnvPilot TUI shell", () => {
     expect(help).toContain("close help");
 
     setup.mockInput.pressEscape();
-    await Bun.sleep(30);
-    const after = await captureFrame(setup);
+    const after = await waitForText(setup, "Source coverage");
     expect(after).not.toContain("Keyboard shortcuts");
     expect(after).toContain("Source coverage");
   });
