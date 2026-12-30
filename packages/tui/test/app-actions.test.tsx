@@ -129,6 +129,30 @@ describe("fixes and context actions", () => {
     ]);
   });
 
+  test("unused-example has no destructive fix action in the TUI", async () => {
+    const unused = {
+      rule: "unused-example",
+      severity: "warning" as const,
+      message: "`UNUSED_KEY` is declared in .env.example but never read",
+      variable: "UNUSED_KEY",
+      file: ".env.example",
+      line: 2,
+      source: "example",
+    };
+    const { setup } = await renderApp({ result: buildResult([unused], []) });
+    await waitForText(setup, "Source coverage");
+    await goToFindings(setup);
+    setup.mockInput.pressEnter();
+    const detail = await waitForText(setup, "Finding · unused-example");
+    expect(detail).not.toContain("Confirm fix");
+    expect(detail).not.toContain("Fix ·");
+    setup.mockInput.pressEscape();
+    await waitForText(setup, "Source coverage");
+    setup.mockInput.pressKey("a");
+    const notice = await waitForText(setup, "No safe fixes to apply");
+    expect(notice).not.toContain("Apply 1 fix?");
+  });
+
   test("designed empty state when there are no findings", async () => {
     const empty = { ...buildResult([], []), variables: [], files: [] };
     const { setup } = await renderApp({ result: empty });
