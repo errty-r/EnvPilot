@@ -54,13 +54,76 @@ fn generated_secret(root: &Path, key: &str) -> String {
     hash.to_hex().chars().take(32).collect()
 }
 
-fn example_raw_value(sources: &ConfigSources, key: &str) -> Option<String> {
-    sources
+fn dirname_of(rel: &str) -> &str {
+    rel.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("")
+}
+
+fn ancestor_score(file: Option<&str>, candidate: &str) -> Option<usize> {
+    let file = file?;
+    let dir = dirname_of(candidate);
+    if dir.is_empty() {
+        Some(0)
+    } else if file == candidate || file.starts_with(&format!("{dir}/")) {
+        Some(dir.len())
+    } else {
+        None
+    }
+}
+
+/// Chooses the example file belonging to the same nested project as `from_file`.
+fn nearest_example<'a>(
+    sources: &'a ConfigSources,
+    from_file: Option<&str>,
+) -> Option<&'a crate::scanner::DotenvSource> {
+    let candidates: Vec<&crate::scanner::DotenvSource> = sources
         .dotenv
         .iter()
-        .filter(|s| s.role == "example")
-        .flat_map(|s| s.parsed.entries.iter())
-        .find(|e| e.key == key)
+        .filter(|src| src.role == "example")
+        .collect();
+    if candidates.len() == 1 {
+        return candidates.first().copied();
+    }
+    let mut best: Option<(usize, &crate::scanner::DotenvSource)> = None;
+    for src in candidates {
+        if let Some(score) = ancestor_score(from_file, &src.rel) {
+            if best.is_none_or(|(best_score, _)| score > best_score) {
+                best = Some((score, src));
+            }
+        }
+    }
+    best.map(|(_, src)| src)
+}
+
+fn nearest_local<'a>(
+    sources: &'a ConfigSources,
+    from_file: Option<&str>,
+) -> Option<&'a crate::scanner::DotenvSource> {
+    let project_dir = from_file.map(dirname_of).unwrap_or("");
+    let candidates: Vec<&crate::scanner::DotenvSource> = sources
+        .dotenv
+        .iter()
+        .filter(|src| src.role == "local" && dirname_of(&src.rel) == project_dir)
+        .collect();
+    candidates
+        .iter()
+        .find(|src| src.rel.ends_with("/.env.local") || src.rel == ".env.local")
+        .copied()
+        .or_else(|| {
+            candidates
+                .iter()
+                .find(|src| src.rel.ends_with("/.env") || src.rel == ".env")
+                .copied()
+        })
+        .or_else(|| candidates.first().copied())
+}
+
+fn example_raw_value(
+    sources: &ConfigSources,
+    key: &str,
+    from_file: Option<&str>,
+) -> Option<String> {
+    nearest_example(sources, from_file)
+        .and_then(|src| src.parsed.entries.iter().find(|e| e.key == key))
         .map(|e| e.value.clone())
 }
 
@@ -163,58 +226,50 @@ pub fn build_fixes(
             continue;
         };
         let built: Option<(Fix, bool)> = match finding.rule.as_str() {
-            "missing-example" => sources.example_path.as_ref().and_then(|path| {
-                let src = sources.dotenv.iter().find(|s| &s.rel == path)?;
-                let default = name_default(&var).unwrap_or_default();
-                let line = if default.is_empty() {
-                    format!("{var}=")
-                } else {
-                    format!("{var}={default}")
-                };
-                let edit = append_edit(src.content.len(), &src.content, &line);
-                Some((
-                    make_fix(
-                        &finding.rule,
-                        format!("Add `{var}` to {path}"),
-                        path,
-                        None,
-                        "review",
-                        vec![edit],
-                    ),
-                    true,
-                ))
-            }),
-            "missing-local" => {
-                let target = if sources.local_paths.iter().any(|p| p == ".env.local") {
-                    Some(".env.local".to_string())
-                } else if sources.local_paths.iter().any(|p| p == ".env") {
-                    Some(".env".to_string())
-                } else {
-                    None
-                };
-                target.and_then(|target| {
-                    let src = sources.dotenv.iter().find(|s| s.rel == target)?;
-                    let example = example_raw_value(sources, &var);
-                    let vt = config
-                        .types
-                        .get(&var)
-                        .and_then(|spec| spec.to_value_type().ok());
-                    let (value, known) = local_default(root, &var, vt.as_ref(), example.as_deref());
-                    let edit =
-                        append_edit(src.content.len(), &src.content, &format!("{var}={value}"));
+            "missing-example" => {
+                nearest_example(sources, finding.file.as_deref()).and_then(|src| {
+                    let path = src.rel.as_str();
+                    let default = name_default(&var).unwrap_or_default();
+                    let line = if default.is_empty() {
+                        format!("{var}=")
+                    } else {
+                        format!("{var}={default}")
+                    };
+                    let edit = append_edit(src.content.len(), &src.content, &line);
                     Some((
                         make_fix(
                             &finding.rule,
-                            format!("Add `{var}` to {target}"),
-                            &target,
+                            format!("Add `{var}` to {path}"),
+                            path,
                             None,
-                            if known { "safe" } else { "review" },
+                            "review",
                             vec![edit],
                         ),
                         true,
                     ))
                 })
             }
+            "missing-local" => nearest_local(sources, finding.file.as_deref()).and_then(|src| {
+                let target = src.rel.clone();
+                let example = example_raw_value(sources, &var, Some(&target));
+                let vt = config
+                    .types
+                    .get(&var)
+                    .and_then(|spec| spec.to_value_type().ok());
+                let (value, known) = local_default(root, &var, vt.as_ref(), example.as_deref());
+                let edit = append_edit(src.content.len(), &src.content, &format!("{var}={value}"));
+                Some((
+                    make_fix(
+                        &finding.rule,
+                        format!("Add `{var}` to {target}"),
+                        &target,
+                        None,
+                        if known { "safe" } else { "review" },
+                        vec![edit],
+                    ),
+                    true,
+                ))
+            }),
             _ => None,
         };
         if let Some((fix, attach)) = built {

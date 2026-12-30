@@ -43,60 +43,132 @@ pub struct GitInfo {
     /// Files tracked by git or untracked-but-not-ignored (i.e. would be committed).
     pub committable: HashSet<String>,
     pub tracked: HashSet<String>,
+    /// Nested repository prefixes relative to the analyzed root (non-empty only when
+    /// the root itself is not a git repository but contains nested repositories).
+    repos: Vec<String>,
+}
+
+fn git_ls(repo: &Path, args: &[&str]) -> Option<Vec<String>> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(
+        out.stdout
+            .split(|b| *b == 0)
+            .filter(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).to_string())
+            .collect(),
+    )
+}
+
+fn collect_nested_repos(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth > 8 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    dirs.sort();
+    for path in dirs {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.starts_with('.') || SKIP_DIRS.contains(&name) {
+            continue;
+        }
+        if path.join(".git").exists() {
+            out.push(path);
+            continue;
+        }
+        collect_nested_repos(&path, depth + 1, out);
+    }
 }
 
 impl GitInfo {
     pub fn discover(root: &Path) -> GitInfo {
         let mut info = GitInfo::default();
-        let Ok(tracked_out) = std::process::Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(["ls-files", "-z"])
-            .output()
-        else {
+        if let Some(files) = git_ls(root, &["ls-files", "-z"]) {
+            info.is_repo = true;
+            for file in files {
+                info.tracked.insert(file.clone());
+                info.committable.insert(file);
+            }
+            if let Some(untracked) =
+                git_ls(root, &["ls-files", "-z", "--others", "--exclude-standard"])
+            {
+                info.committable.extend(untracked);
+            }
             return info;
-        };
-        if !tracked_out.status.success() {
+        }
+
+        let mut repos = Vec::new();
+        collect_nested_repos(root, 0, &mut repos);
+        if repos.is_empty() {
             return info;
         }
         info.is_repo = true;
-        for part in tracked_out.stdout.split(|b| *b == 0) {
-            if !part.is_empty() {
-                let s = String::from_utf8_lossy(part).to_string();
-                info.tracked.insert(s.clone());
-                info.committable.insert(s);
+        for repo in repos {
+            let rel = repo.strip_prefix(root).unwrap_or(&repo);
+            let prefix = if rel.as_os_str().is_empty() {
+                String::new()
+            } else {
+                format!("{}/", rel.to_string_lossy().replace('\\', "/"))
+            };
+            info.repos.push(prefix.clone());
+            if let Some(files) = git_ls(&repo, &["ls-files", "-z"]) {
+                for file in files {
+                    let path = format!("{prefix}{file}");
+                    info.tracked.insert(path.clone());
+                    info.committable.insert(path);
+                }
             }
-        }
-        if let Ok(others) = std::process::Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(["ls-files", "-z", "--others", "--exclude-standard"])
-            .output()
-        {
-            if others.status.success() {
-                for part in others.stdout.split(|b| *b == 0) {
-                    if !part.is_empty() {
-                        info.committable
-                            .insert(String::from_utf8_lossy(part).to_string());
-                    }
+            if let Some(untracked) =
+                git_ls(&repo, &["ls-files", "-z", "--others", "--exclude-standard"])
+            {
+                for file in untracked {
+                    info.committable.insert(format!("{prefix}{file}"));
                 }
             }
         }
         info
     }
 
-    /// Whether a relative path would be committed. Falls back to `.gitignore` matching
-    /// when the project is not a git repository.
-    pub fn is_committable(&self, root: &Path, rel: &str) -> bool {
-        if self.is_repo {
-            return self.committable.contains(rel);
-        }
+    fn ignored_fallback(root: &Path, rel: &str) -> bool {
         let mut builder = ignore::gitignore::GitignoreBuilder::new(root);
         let _ = builder.add(root.join(".gitignore"));
         match builder.build() {
-            Ok(gi) => !gi.matched_path_or_any_parents(rel, false).is_ignore(),
-            Err(_) => true,
+            Ok(gi) => gi.matched_path_or_any_parents(rel, false).is_ignore(),
+            Err(_) => false,
         }
+    }
+
+    /// Whether a relative path would be committed. Falls back to `.gitignore` matching
+    /// when the project is not a git repository, and for workspace files outside
+    /// nested repositories.
+    pub fn is_committable(&self, root: &Path, rel: &str) -> bool {
+        if self.is_repo {
+            if self.repos.is_empty()
+                || self.repos.iter().any(|prefix| {
+                    prefix.is_empty()
+                        || rel == prefix.trim_end_matches('/')
+                        || rel.starts_with(prefix)
+                })
+            {
+                return self.committable.contains(rel);
+            }
+        }
+        !Self::ignored_fallback(root, rel)
     }
 }
 
@@ -117,7 +189,10 @@ pub struct YamlSource {
 #[derive(Debug, Clone, Default)]
 pub struct ConfigSources {
     pub dotenv: Vec<DotenvSource>,
+    /// Primary (first sorted) example env file, if any.
     pub example_path: Option<String>,
+    /// All example env files discovered in the workspace.
+    pub example_paths: Vec<String>,
     pub local_paths: Vec<String>,
     pub compose: Vec<YamlSource>,
     pub dockerfiles: Vec<YamlSource>,
@@ -164,78 +239,116 @@ fn read_text(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-pub fn discover_config_sources(root: &Path) -> ConfigSources {
-    let mut out = ConfigSources::default();
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return out;
-    };
-    let mut names: Vec<String> = entries
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_file())
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect();
-    names.sort();
+fn is_excluded_path(rel: &str, exclude: &[String]) -> bool {
+    exclude.iter().any(|prefix| {
+        let p = prefix.trim_end_matches('/');
+        rel == p || rel.starts_with(&format!("{p}/"))
+    })
+}
 
-    for name in &names {
+fn is_github_workflow(rel: &str) -> bool {
+    let lower = rel.to_ascii_lowercase();
+    if !(lower.ends_with(".yml") || lower.ends_with(".yaml")) {
+        return false;
+    }
+    let parts: Vec<&str> = lower.split('/').collect();
+    parts.len() >= 3 && parts[parts.len() - 3] == ".github" && parts[parts.len() - 2] == "workflows"
+}
+
+/// Discovers dotenv, Compose, Dockerfile and CI files at the root and inside nested
+/// workspace projects. Paths are relative to `root`; `exclude` prefixes are skipped.
+pub fn discover_config_sources(root: &Path, exclude: &[String]) -> ConfigSources {
+    let mut out = ConfigSources::default();
+    let mut builder = WalkBuilder::new(root);
+    builder
+        .hidden(false)
+        .parents(false)
+        .git_ignore(false)
+        .git_global(false)
+        .git_exclude(false)
+        .require_git(false)
+        .follow_links(false);
+    let skip: Vec<String> = SKIP_DIRS
+        .iter()
+        .map(|s| s.to_string())
+        .chain([".git", ".hg", ".svn"].into_iter().map(str::to_string))
+        .collect();
+    let exclude_filter = exclude.to_vec();
+    let walk_root = root.to_path_buf();
+    builder.filter_entry(move |entry| {
+        if entry.depth() == 0 {
+            return true;
+        }
+        let Ok(rel) = entry.path().strip_prefix(&walk_root) else {
+            return true;
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if is_excluded_path(&rel, &exclude_filter) {
+            return false;
+        }
+        if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            let name = entry.file_name().to_string_lossy();
+            if skip.iter().any(|s| s == name.as_ref()) {
+                return false;
+            }
+        }
+        true
+    });
+
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    for entry in builder.build().flatten() {
+        if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+            continue;
+        }
+        let Ok(rel) = entry.path().strip_prefix(root) else {
+            continue;
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if is_excluded_path(&rel, exclude) {
+            continue;
+        }
+        files.push((rel, entry.path().to_path_buf()));
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    for (rel, path) in files {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
         if let Some(role) = dotenv_role(name) {
-            if let Some(content) = read_text(&root.join(name)) {
+            if let Some(content) = read_text(&path) {
                 let parsed = dotenv::parse(&content);
-                if role == "example" && out.example_path.is_none() {
-                    out.example_path = Some(name.clone());
+                if role == "example" {
+                    out.example_paths.push(rel.clone());
+                    if out.example_path.is_none() {
+                        out.example_path = Some(rel.clone());
+                    }
                 }
                 if role == "local" {
-                    out.local_paths.push(name.clone());
+                    out.local_paths.push(rel.clone());
                 }
                 out.dotenv.push(DotenvSource {
-                    rel: name.clone(),
+                    rel,
                     content,
                     role,
                     parsed,
                 });
             }
         } else if is_compose_file(name) {
-            if let Some(content) = read_text(&root.join(name)) {
-                out.compose.push(YamlSource {
-                    rel: name.clone(),
-                    content,
-                });
+            if let Some(content) = read_text(&path) {
+                out.compose.push(YamlSource { rel, content });
             }
         } else if is_dockerfile(name) {
-            if let Some(content) = read_text(&root.join(name)) {
-                out.dockerfiles.push(YamlSource {
-                    rel: name.clone(),
-                    content,
-                });
-            }
-        }
-    }
-
-    let workflows = root.join(".github").join("workflows");
-    if let Ok(entries) = std::fs::read_dir(&workflows) {
-        let mut wf: Vec<String> = entries
-            .filter_map(|e| e.ok())
-            .filter(|e| e.path().is_file())
-            .filter_map(|e| e.file_name().into_string().ok())
-            .filter(|n| n.ends_with(".yml") || n.ends_with(".yaml"))
-            .collect();
-        wf.sort();
-        for name in wf {
-            if let Some(content) = read_text(&workflows.join(&name)) {
-                out.github.push(YamlSource {
-                    rel: format!(".github/workflows/{name}"),
-                    content,
-                });
-            }
-        }
-    }
-    for name in [".gitlab-ci.yml", ".gitlab-ci.yaml"] {
-        let path = root.join(name);
-        if path.is_file() {
             if let Some(content) = read_text(&path) {
-                out.gitlab.push(YamlSource {
-                    rel: name.to_string(),
-                    content,
-                });
+                out.dockerfiles.push(YamlSource { rel, content });
+            }
+        } else if is_github_workflow(&rel) {
+            if let Some(content) = read_text(&path) {
+                out.github.push(YamlSource { rel, content });
+            }
+        } else if name == ".gitlab-ci.yml" || name == ".gitlab-ci.yaml" {
+            if let Some(content) = read_text(&path) {
+                out.gitlab.push(YamlSource { rel, content });
             }
         }
     }

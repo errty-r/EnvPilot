@@ -764,7 +764,7 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         }
     };
 
-    let sources = scanner::discover_config_sources(&root);
+    let sources = scanner::discover_config_sources(&root, &config.exclude);
     let compose = scanner::scan_compose_sources(&sources.compose);
     let ci = scanner::scan_ci_sources(&root, &sources);
     let code = scanner::scan_code(&root, &config.exclude);
