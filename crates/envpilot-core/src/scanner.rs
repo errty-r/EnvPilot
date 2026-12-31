@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-const CACHE_VERSION: u32 = 6;
+const CACHE_VERSION: u32 = 7;
 
 const SKIP_DIRS: &[&str] = &[
     "node_modules",
@@ -36,6 +36,7 @@ const SKIP_DIRS: &[&str] = &[
 
 const CODE_EXTENSIONS: &[&str] = &[
     "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "py", "go", "rs", "cs", "php", "rb",
+    "java", "kt",
 ];
 
 #[derive(Debug, Clone, Default)]

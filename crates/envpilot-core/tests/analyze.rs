@@ -1307,3 +1307,41 @@ fn scans_php_and_ruby_environment_reads() {
         .unwrap();
     assert!(ruby.reads.iter().any(|r| r.source == "ruby:ENV"));
 }
+
+#[test]
+fn scans_java_and_kotlin_spring_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, ".env.example", "DB_URL=\nPORT=\nWORKERS=\n");
+    write(
+        root,
+        "src/App.java",
+        "class App {\n  @Value(\"${DB_URL}\") String db;\n  @Value(\"${PORT:3000}\") int port;\n  int w = Integer.parseInt(System.getenv(\"WORKERS\"));\n}\n",
+    );
+    write(
+        root,
+        "src/Config.kt",
+        "val host = System.getenv(\"HOST\") ?: \"localhost\"\n",
+    );
+    let result = analyze_project(root);
+    let names: Vec<&str> = result.variables.iter().map(|v| v.name.as_str()).collect();
+    assert!(names.contains(&"DB_URL"));
+    assert!(names.contains(&"PORT"));
+    assert!(names.contains(&"WORKERS"));
+    assert!(names.contains(&"HOST"));
+    let db = result
+        .variables
+        .iter()
+        .find(|v| v.name == "DB_URL")
+        .unwrap();
+    assert!(db.reads.iter().any(|r| r.source == "spring:@Value"));
+    let workers = result
+        .variables
+        .iter()
+        .find(|v| v.name == "WORKERS")
+        .unwrap();
+    assert_eq!(
+        workers.value_type,
+        Some(envpilot_core::model::ValueType::Int)
+    );
+}

@@ -544,6 +544,7 @@ pub fn scan_any(
         Some("cs") => languages::scan_csharp_with_constants(file, source_text, csharp_constants),
         Some("php") => languages::scan_php(file, source_text),
         Some("rb") => languages::scan_ruby(file, source_text),
+        Some("java") | Some("kt") => languages::scan_jvm(file, source_text),
         _ => scan_file(file, source_text, source_type),
     }
 }
@@ -580,6 +581,9 @@ pub fn may_read_env(content: &str) -> bool {
         "GetRequiredSection(",
         "GetConnectionString(",
         "GetValue<",
+        "System.getenv",
+        "@Value(",
+        "@ConfigurationProperties",
         "onfiguration[",
     ];
     MARKERS.iter().any(|m| content.contains(m))
