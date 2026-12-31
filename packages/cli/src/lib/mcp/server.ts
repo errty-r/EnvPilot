@@ -45,7 +45,7 @@ export async function handleMcpMessage(
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "envpilot", version: pkg.version },
         instructions:
-          "EnvPilot is a project configuration linter. Start with envpilot_analyze; inspect rules with envpilot_rules/envpilot_explain; preview writes with envpilot_fix/envpilot_generate/envpilot_sync and only pass write=true when the user asked to change files. Never delete keys from .env.example; envpilot_ignore updates envpilot.toml atomically.",
+          "EnvPilot is a project configuration linter. Start with envpilot_analyze; inspect configs with envpilot_config_inspect/envpilot_config_validate; inspect rules with envpilot_rules/envpilot_explain; preview writes with envpilot_fix/envpilot_generate/envpilot_sync and only pass write=true when the user asked to change files. Never delete keys from .env.example; envpilot_ignore updates envpilot.toml atomically and accepts project= for workspace services.",
       });
     }
     case "ping":

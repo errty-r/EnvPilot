@@ -166,6 +166,11 @@ fn local_default(
             }
             Regex(_) => {}
             Range { min, .. } => return (min.unwrap_or(0).to_string(), min.is_some()),
+            Duration => return ("15m".into(), false),
+            Uuid => return ("00000000-0000-0000-0000-000000000000".into(), false),
+            Csv => return ("value".into(), false),
+            Json => return ("{}".into(), true),
+            StringLength { .. } => return ("value".into(), false),
         }
     }
     (String::new(), true)

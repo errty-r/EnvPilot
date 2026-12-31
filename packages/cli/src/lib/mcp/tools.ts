@@ -9,7 +9,10 @@ import {
   rulesOnce,
   syncEnvOnce,
   type AnalysisResult,
+  type AnalyzeOptions,
 } from "@envpilot/engine";
+import { filterResultToFiles } from "../baseline";
+import { changedFiles } from "../changed";
 import { buildContext } from "../context";
 import { isInsideRoot, resolveInsideRoot } from "../project-path";
 import { parseRuleEntry } from "../rule-entry";
@@ -67,6 +70,38 @@ export const MCP_TOOLS: McpTool[] = [
     },
   },
   {
+    name: "envpilot_config_inspect",
+    description:
+      "Inspect the workspace: applied config files, discovered projects and scanned files.",
+    inputSchema: { type: "object", properties: { ...ROOT_SCHEMA } },
+  },
+  {
+    name: "envpilot_config_validate",
+    description:
+      "Validate project and workspace envpilot.toml configs and report config-error findings.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...ROOT_SCHEMA,
+        config: { type: "string", description: "Optional explicit config file." },
+      },
+    },
+  },
+  {
+    name: "envpilot_check",
+    description:
+      "Run analysis with optional project, explicit config or changed-only filtering; returns findings, summary and config sources.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...ROOT_SCHEMA,
+        project: { type: "string" },
+        config: { type: "string" },
+        changed_only: { type: "boolean", default: false },
+      },
+    },
+  },
+  {
     name: "envpilot_generate",
     description:
       "Preview (default) or append missing keys to .env.example files with empty values. Set write=true only when the user asked to apply changes.",
@@ -113,6 +148,7 @@ export const MCP_TOOLS: McpTool[] = [
       type: "object",
       properties: {
         entry: { type: "string", description: "rule or rule:VARIABLE" },
+        project: { type: "string", description: "Optional workspace project config to edit." },
         ...ROOT_SCHEMA,
       },
       required: ["entry"],
@@ -127,6 +163,14 @@ function str(params: Record<string, unknown>, key: string): string | undefined {
 
 function bool(params: Record<string, unknown>, key: string): boolean {
   return params[key] === true;
+}
+
+function optionsFrom(params: Record<string, unknown>, defaultRoot: string) {
+  const root = rootFrom(params, defaultRoot);
+  const configValue = str(params, "config");
+  const configPath = configValue ? resolveInsideRoot(root, configValue, "`config`") : undefined;
+  const project = str(params, "project");
+  return { root, configPath, project };
 }
 
 function rootFrom(params: Record<string, unknown>, defaultRoot: string): string {
@@ -172,6 +216,45 @@ export async function callTool(
       const right = resolveInsideRoot(root, rightName, "`right`");
       return diffEnvOnce(left, right);
     }
+    case "envpilot_config_inspect": {
+      const { root, configPath } = optionsFrom(params, defaultRoot);
+      const result = await analyzeOnce(root, configPath ? { configPath } : undefined);
+      const projects = [
+        ...new Set(
+          [...result.findings, ...result.variables]
+            .map((item) => ("project" in item ? item.project : undefined))
+            .filter((value): value is string => Boolean(value)),
+        ),
+      ].toSorted();
+      return {
+        root: result.root,
+        configSources: result.configSources ?? [],
+        projects,
+        files: result.files.map((file) => ({ path: file.path, kind: file.kind })),
+      };
+    }
+    case "envpilot_config_validate": {
+      const { root, configPath } = optionsFrom(params, defaultRoot);
+      const result = await analyzeOnce(root, configPath ? { configPath } : undefined);
+      const findings = result.findings.filter((finding) => finding.rule === "config-error");
+      return {
+        ok: findings.length === 0,
+        configSources: result.configSources ?? [],
+        findings,
+      };
+    }
+    case "envpilot_check": {
+      const { root, configPath, project } = optionsFrom(params, defaultRoot);
+      const options: AnalyzeOptions = {};
+      if (configPath) options.configPath = configPath;
+      if (project) options.project = project;
+      let result = await analyzeOnce(root, options);
+      if (bool(params, "changed_only")) {
+        const files = new Set(changedFiles(root, "HEAD"));
+        result = filterResultToFiles(result, files);
+      }
+      return result;
+    }
     case "envpilot_generate":
       return generateExampleOnce(rootFrom(params, defaultRoot), bool(params, "write"));
     case "envpilot_sync": {
@@ -216,7 +299,7 @@ export async function callTool(
       if (!rules.some((candidate) => candidate.id === rule)) {
         throw new Error(`unknown rule "${rule}". Run envpilot_rules to list rules.`);
       }
-      return ignoreRuleOnce(root, rule, variable);
+      return ignoreRuleOnce(root, rule, variable, str(params, "project"));
     }
     default:
       throw new Error(`unknown tool "${name}"`);

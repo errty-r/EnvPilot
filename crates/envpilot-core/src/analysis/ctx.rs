@@ -218,6 +218,34 @@ impl Ctx {
         message: String,
         hint: Option<&str>,
     ) {
+        self.push_with_confidence(
+            rule,
+            default_severity,
+            variable,
+            file,
+            line,
+            column,
+            source,
+            message,
+            hint,
+            "confirmed",
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn push_with_confidence(
+        &mut self,
+        rule: &str,
+        default_severity: Severity,
+        variable: Option<&str>,
+        file: Option<&str>,
+        line: Option<u32>,
+        column: Option<u32>,
+        source: Option<&str>,
+        message: String,
+        hint: Option<&str>,
+        confidence: &str,
+    ) {
         if self.config.is_ignored(rule, variable) {
             return;
         }
@@ -235,6 +263,7 @@ impl Ctx {
             fix_id: None,
             project: self.project.clone(),
             config_source: self.config_source.clone(),
+            confidence: Some(confidence.to_string()),
         });
     }
 

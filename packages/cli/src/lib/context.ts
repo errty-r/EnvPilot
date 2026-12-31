@@ -10,6 +10,7 @@ export interface ContextFinding {
   fixable: boolean;
   project?: string;
   configSource?: string;
+  confidence?: string;
 }
 
 export interface ContextFix {
@@ -26,6 +27,7 @@ export interface ContextBrief {
   root: string;
   examples: string[];
   locals: string[];
+  configSources: string[];
   summary: AnalysisResult["summary"];
   findings: ContextFinding[];
   fixes: ContextFix[];
@@ -58,6 +60,7 @@ export function buildContext(result: AnalysisResult): ContextBrief {
     fixable: Boolean(finding.fixId),
     ...(finding.project ? { project: finding.project } : {}),
     ...(finding.configSource ? { configSource: finding.configSource } : {}),
+    ...(finding.confidence ? { confidence: finding.confidence } : {}),
   }));
   const fixes = summarizeFixes(result.fixes);
   const examples = result.files
@@ -94,6 +97,7 @@ export function buildContext(result: AnalysisResult): ContextBrief {
     root: result.root,
     examples,
     locals,
+    configSources: result.configSources ?? [],
     summary: result.summary,
     findings,
     fixes,
@@ -115,6 +119,9 @@ export function renderContext(brief: ContextBrief): string {
   );
   lines.push(`Examples: ${brief.examples.join(", ") || "none"}`);
   lines.push(`Local env files: ${brief.locals.join(", ") || "none"}`);
+  if (brief.configSources.length > 0) {
+    lines.push(`Configs: ${brief.configSources.join(", ")}`);
+  }
   lines.push("");
   if (brief.findings.length === 0) {
     lines.push("No findings.");
@@ -125,8 +132,11 @@ export function renderContext(brief: ContextBrief): string {
         ? ` (${finding.file}${finding.line !== undefined ? `:${finding.line}` : ""})`
         : "";
       const fixable = finding.fixable ? " [fixable]" : "";
+      const confidence =
+        finding.confidence && finding.confidence !== "confirmed" ? ` [${finding.confidence}]` : "";
+      const project = finding.project ? ` [${finding.project}]` : "";
       lines.push(
-        `- ${finding.severity} · ${finding.rule}${finding.variable ? ` · ${finding.variable}` : ""}${location}${fixable}: ${finding.message}`,
+        `- ${finding.severity} · ${finding.rule}${finding.variable ? ` · ${finding.variable}` : ""}${location}${project}${fixable}${confidence}: ${finding.message}`,
       );
     }
   }

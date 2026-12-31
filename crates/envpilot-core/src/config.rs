@@ -21,6 +21,12 @@ pub enum TypeSpec {
         min: Option<i64>,
         max: Option<i64>,
     },
+    StringLength {
+        #[serde(rename = "minLength")]
+        min_length: Option<usize>,
+        #[serde(rename = "maxLength")]
+        max_length: Option<usize>,
+    },
 }
 
 impl TypeSpec {
@@ -33,14 +39,37 @@ impl TypeSpec {
                 "url" => Ok(ValueType::Url),
                 "bool" => Ok(ValueType::Bool),
                 "email" => Ok(ValueType::Email),
+                "duration" => Ok(ValueType::Duration),
+                "uuid" => Ok(ValueType::Uuid),
+                "csv" => Ok(ValueType::Csv),
+                "json" => Ok(ValueType::Json),
                 other => Err(format!(
-                    "unknown type `{other}` (expected string, int, port, url, bool, email, {{\"enum\": [...]}}, {{\"regex\": \"...\"}} or {{\"min\": ..., \"max\": ...}})"
+                    "unknown type `{other}` (expected string, int, port, url, bool, email, duration, uuid, csv, json, {{\"enum\": [...]}}, {{\"regex\": \"...\"}}, {{\"min\": ..., \"max\": ...}} or {{\"minLength\": ..., \"maxLength\": ...}})"
                 )),
             },
             TypeSpec::Enum { values } => Ok(ValueType::Enum(values.clone())),
             TypeSpec::Regex { regex } => {
                 regex::Regex::new(regex).map_err(|e| format!("invalid regex `{regex}`: {e}"))?;
                 Ok(ValueType::Regex(regex.clone()))
+            }
+            TypeSpec::StringLength {
+                min_length,
+                max_length,
+            } => {
+                if min_length.is_none() && max_length.is_none() {
+                    return Err("stringLength requires `minLength` and/or `maxLength`".into());
+                }
+                if let (Some(min), Some(max)) = (min_length, max_length) {
+                    if min > max {
+                        return Err(format!(
+                            "stringLength `minLength` ({min}) is greater than `maxLength` ({max})"
+                        ));
+                    }
+                }
+                Ok(ValueType::StringLength {
+                    min: *min_length,
+                    max: *max_length,
+                })
             }
             TypeSpec::Range { min, max } => {
                 if min.is_none() && max.is_none() {
@@ -346,6 +375,20 @@ mod tests {
                 max: Some(32)
             }
         ));
+        let extra: Config = toml::from_str(
+            r#"
+              [types]
+              TIMEOUT = "duration"
+              ID = "uuid"
+              ALLOWED = "csv"
+              PAYLOAD = "json"
+              NAME = { minLength = 2, maxLength = 20 }
+            "#,
+        )
+        .unwrap();
+        for key in ["TIMEOUT", "ID", "ALLOWED", "PAYLOAD", "NAME"] {
+            assert!(extra.types.get(key).unwrap().to_value_type().is_ok());
+        }
         let bad: Config = toml::from_str(
             r#"
               [types]

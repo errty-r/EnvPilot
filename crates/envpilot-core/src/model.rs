@@ -45,9 +45,21 @@ pub enum ValueType {
     Url,
     Bool,
     Email,
+    Duration,
+    Uuid,
+    Csv,
+    Json,
     Enum(Vec<String>),
     Regex(String),
-    Range { min: Option<i64>, max: Option<i64> },
+    Range {
+        min: Option<i64>,
+        max: Option<i64>,
+    },
+    #[serde(rename = "stringLength")]
+    StringLength {
+        min: Option<usize>,
+        max: Option<usize>,
+    },
 }
 
 impl ValueType {
@@ -59,6 +71,10 @@ impl ValueType {
             ValueType::Url => "url".into(),
             ValueType::Bool => "bool".into(),
             ValueType::Email => "email".into(),
+            ValueType::Duration => "duration".into(),
+            ValueType::Uuid => "uuid".into(),
+            ValueType::Csv => "csv".into(),
+            ValueType::Json => "json".into(),
             ValueType::Enum(values) => format!("enum({})", values.join("|")),
             ValueType::Regex(pattern) => format!("regex({pattern})"),
             ValueType::Range { min, max } => match (min, max) {
@@ -66,6 +82,12 @@ impl ValueType {
                 (Some(min), None) => format!("range(>={min})"),
                 (None, Some(max)) => format!("range(<={max})"),
                 (None, None) => "int".into(),
+            },
+            ValueType::StringLength { min, max } => match (min, max) {
+                (Some(min), Some(max)) => format!("string({min}..={max})"),
+                (Some(min), None) => format!("string(>={min})"),
+                (None, Some(max)) => format!("string(<={max})"),
+                (None, None) => "string".into(),
             },
         }
     }
@@ -166,6 +188,9 @@ pub struct Finding {
     /// Config file that supplied the effective rule settings for this finding.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config_source: Option<String>,
+    /// Confidence: `confirmed`, `inferred` or `unresolved`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -217,6 +242,9 @@ pub struct AnalysisResult {
     pub files: Vec<SourceFile>,
     pub fixes: Vec<Fix>,
     pub dynamic_access: Vec<ReadRef>,
+    /// Config files applied to the analyzed project/workspace.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub config_sources: Vec<String>,
 }
 
 impl AnalysisResult {
@@ -240,6 +268,7 @@ impl AnalysisResult {
             files: Vec::new(),
             fixes: Vec::new(),
             dynamic_access: Vec::new(),
+            config_sources: Vec::new(),
         }
     }
 }

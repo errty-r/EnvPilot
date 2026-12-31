@@ -184,3 +184,43 @@ fn unknown_config_keys_report_config_error() {
         result.findings
     );
 }
+
+#[test]
+fn validates_extended_types_from_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        ".env.example",
+        "TIMEOUT=15m\nID=123e4567-e89b-12d3-a456-426614174000\nALLOWED=a,b\nPAYLOAD={\"ok\":true}\nNAME=ab\n",
+    );
+    write(
+        root,
+        "envpilot.toml",
+        r#"
+[types]
+TIMEOUT = "duration"
+ID = "uuid"
+ALLOWED = "csv"
+PAYLOAD = "json"
+NAME = { minLength = 2, maxLength = 5 }
+"#,
+    );
+    let result = analyze_project(root);
+    assert!(
+        rules_for(&result, "invalid-format").is_empty(),
+        "{:?}",
+        result.findings
+    );
+    write(
+        root,
+        ".env.example",
+        "TIMEOUT=forever\nID=nope\nALLOWED=a,,b\nPAYLOAD={bad}\nNAME=toolong\n",
+    );
+    let result = analyze_project(root);
+    let invalid: Vec<&str> = rules_for(&result, "invalid-format")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert_eq!(invalid, vec!["TIMEOUT", "ID", "ALLOWED", "PAYLOAD", "NAME"]);
+}

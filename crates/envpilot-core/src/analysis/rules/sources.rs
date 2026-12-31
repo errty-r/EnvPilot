@@ -103,7 +103,7 @@ impl Ctx {
         // --- Dynamic access note --------------------------------------------------
         let unresolved = self.code.unknown_sections.clone();
         for item in &unresolved {
-            self.push(
+            self.push_with_confidence(
                 "unresolved-config",
                 Severity::Info,
                 None,
@@ -116,11 +116,12 @@ impl Ctx {
                     item.source
                 ),
                 Some("Use a literal section/key or annotate the variable so EnvPilot can map it"),
+                "unresolved",
             );
         }
         let dynamic_refs = self.code.dynamic.clone();
         for d in &dynamic_refs {
-            self.push(
+            self.push_with_confidence(
                 "dynamic-access",
                 Severity::Info,
                 None,
@@ -130,6 +131,7 @@ impl Ctx {
                 Some("dynamic"),
                 "Dynamic environment access cannot be analysed statically".to_string(),
                 Some("Unused-key checks are relaxed for this project while dynamic access exists"),
+                "inferred",
             );
         }
     }

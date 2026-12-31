@@ -63,6 +63,7 @@ fn config_error(project: Option<&str>, file: &str, message: String) -> Finding {
         fix_id: None,
         project: project.map(str::to_string),
         config_source: Some(file.to_string()),
+        confidence: Some("confirmed".to_string()),
     }
 }
 

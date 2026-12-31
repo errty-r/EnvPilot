@@ -243,8 +243,44 @@ impl Server {
                     .unwrap_or("")
                     .to_string();
                 let variable = params.get("variable").and_then(|v| v.as_str());
-                let outcome = add_ignore(&root, &rule, variable).map_err(|e| (-32000, e))?;
-                let result = analyze_project(&root);
+                let project = params
+                    .get("project")
+                    .and_then(|v| v.as_str())
+                    .map(|p| p.trim().trim_matches('/').to_string())
+                    .filter(|p| !p.is_empty());
+                let project_dir = if let Some(project) = &project {
+                    let rel = Path::new(project);
+                    if rel.is_absolute()
+                        || rel.components().any(|component| {
+                            !matches!(
+                                component,
+                                std::path::Component::Normal(_) | std::path::Component::CurDir
+                            )
+                        })
+                    {
+                        return Err((-32000, "invalid project path".to_string()));
+                    }
+                    let dir = root.join(rel);
+                    if !dir.is_dir() {
+                        return Err((
+                            -32000,
+                            format!("project directory does not exist: {}", dir.display()),
+                        ));
+                    }
+                    dir
+                } else {
+                    root.clone()
+                };
+                let mut outcome =
+                    add_ignore(&project_dir, &rule, variable).map_err(|e| (-32000, e))?;
+                if let Some(project) = &project {
+                    outcome.file = format!("{project}/{}", outcome.file);
+                }
+                let options = AnalyzeOptions {
+                    config_path: None,
+                    project,
+                };
+                let result = analyze_project_with_options(&root, &options);
                 let result_value =
                     serde_json::to_value(result).map_err(|e| (-32000, e.to_string()))?;
                 Ok(json!({

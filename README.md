@@ -186,10 +186,10 @@ envpilot agent instructions . --write  # add a managed block to AGENTS.md
 | `envpilot sync [path]` | Preview/append keys missing from the target: `--from <file>` (default `.env.example`), `--to <file>` (default `.env.local`), `--write`, `--dry-run`, `--json`. |
 | `envpilot rules` | List rules: `--category <category>`, `--json`, `--no-color`. |
 | `envpilot explain <rule>` | Show a rule's description, fix hint and config snippet: `--json`, `--no-color`. |
-| `envpilot ignore <rule[:VARIABLE]> [path]` | Add an entry to the project `ignore` list in `envpilot.toml` (comments and formatting preserved): `--json`, `--no-color`. |
+| `envpilot ignore <rule[:VARIABLE]> [path]` | Add an entry to the project `ignore` list in `envpilot.toml` (comments and formatting preserved): `--project <name>` for a workspace service config, `--json`, `--no-color`. |
 | `envpilot context [path]` | Print a compact project brief for coding agents (env files, findings, available fixes, next commands): `--json`, `--workspace <path>`, `--project <name>`, `--config <file>`. |
 | `envpilot agent instructions [path]` | Print EnvPilot usage instructions for coding agents, or add/update the managed block in `AGENTS.md` with `--write`. |
-| `envpilot mcp [path]` | Run the Model Context Protocol server over stdio for coding agents (`envpilot_analyze`, `envpilot_doctor`, `envpilot_rules`, `envpilot_explain`, `envpilot_diff`, `envpilot_generate`, `envpilot_sync`, `envpilot_fix`, `envpilot_ignore`). Writes are previews unless `write: true` is passed explicitly. |
+| `envpilot mcp [path]` | Run the Model Context Protocol server over stdio for coding agents (`envpilot_analyze`, `envpilot_doctor`, `envpilot_rules`, `envpilot_explain`, `envpilot_diff`, `envpilot_config_inspect`, `envpilot_config_validate`, `envpilot_check`, `envpilot_generate`, `envpilot_sync`, `envpilot_fix`, `envpilot_ignore`). Writes are previews unless `write: true` is passed explicitly; `envpilot_ignore` accepts `project`. |
 | `envpilot init [path]` | Create `envpilot.toml` (`--json` for legacy `envpilot.json`); `--hook [--force]` installs `.git/hooks/pre-commit`. |
 | `envpilot tui [path]` | Open the TUI with `--theme <name>`, `--no-background`, `--border <rounded\|straight>`, `--config <path>`. |
 | `envpilot config path\|init\|show\|validate` | Inspect/create/validate user config or project config. `config schema` prints the JSON Schema for `envpilot.toml`. |
@@ -206,9 +206,12 @@ EnvPilot is designed to be driven by coding agents without parsing prose:
   files, findings with locations and fixability, available fixes and next commands.
 - `envpilot mcp .` starts a Model Context Protocol server over stdio with tools
   `envpilot_analyze`, `envpilot_doctor`, `envpilot_rules`, `envpilot_explain`,
-  `envpilot_diff`, `envpilot_generate`, `envpilot_sync`, `envpilot_fix` and
+  `envpilot_diff`, `envpilot_config_inspect`, `envpilot_config_validate`,
+  `envpilot_check`, `envpilot_generate`, `envpilot_sync`, `envpilot_fix` and
   `envpilot_ignore`. Write tools preview by default and only write with
-  `write: true`; `envpilot_ignore` edits the project config atomically.
+  `write: true`; `envpilot_ignore` edits a project config atomically (supports
+  `project`). Results include `project`, `configSource`, `confidence` and
+  `configSources` so agents can see which config supplied each rule.
 - `envpilot agent instructions . --write` adds or updates a managed EnvPilot block
   in the project's `AGENTS.md` (existing content is preserved).
 - `envpilot ignore <rule[:VARIABLE]> .` is the CLI equivalent of the TUI suppress
@@ -246,11 +249,12 @@ local_optional = ["SENTRY_DSN"]    # never required in local env files
 extra_variables = ["CUSTOM_LIB_KEY"]
 
 [types]
-PORT = "port"                 # string | int | port | url | bool | email
+PORT = "port"                 # string | int | port | url | bool | email | duration | uuid | csv | json
 API_URL = "url"
 NODE_ENV = { enum = ["development", "test", "production"] }
 SLUG = { regex = "^[a-z0-9-]+$" }
 WORKERS = { min = 1, max = 32 }
+SERVICE_NAME = { minLength = 2, maxLength = 40 }
 
 [severity]
 missing-ci = "info"           # error | warning | info

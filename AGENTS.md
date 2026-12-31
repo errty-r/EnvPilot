@@ -115,8 +115,10 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `ignore`, `exclude`, `projects`, `compose`, `optional_compose`, `ci_required`, `local_optional`,
   `extra_variables`, `[types]`, `[severity]`, `[section_aliases]`,
   `[variable_aliases]`). `ignore` accepts `*`/`?` globs in rule/variable parts
-  (`unused-example:LEGACY_*`, `*:DEBUG_*`); `[types]` supports `{ enum = [...] }`,
-  `{ regex = "..." }` and `{ min = ..., max = ... }`. The legacy `envpilot.json` is
+  (`unused-example:LEGACY_*`, `*:DEBUG_*`); `[types]` supports simple types
+  (`string`, `int`, `port`, `url`, `bool`, `email`, `duration`, `uuid`, `csv`,
+  `json`), `{ enum = [...] }`, `{ regex = "..." }`, `{ min = ..., max = ... }` and
+  `{ minLength = ..., maxLength = ... }`. The legacy `envpilot.json` is
   still read when no TOML exists; `envpilot init` scaffolds the TOML template and
   `envpilot config schema` prints the matching JSON Schema (`schemas/envpilot.schema.json`).
 - **User app config**: `$ENVPILOT_CONFIG`, else
@@ -202,7 +204,11 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   inside the served root; `context [path] [--json]` emits a compact agent brief
   (`contextVersion: 1`) built from `AnalysisResult`; `ignore <rule[:VARIABLE]> [path]`
   adds a project ignore entry through the engine's `rule.ignore` handler (atomic
-  TOML/JSON edit, comments preserved);
+  TOML/JSON edit, comments preserved; `--project <name>` edits that service config);
+  findings carry optional `project`, `configSource`, `confidence`
+  (`confirmed`/`inferred`/`unresolved`), and results list applied `configSources`;
+  MCP also exposes `envpilot_config_inspect`, `envpilot_config_validate` and
+  `envpilot_check`;
   `init --hook [--force]` installs `.git/hooks/pre-commit` running
   `envpilot check --changed-only --fail-on warning .`; `config validate` reports
   `config-error` findings from the engine; `sync` previews by default and appends

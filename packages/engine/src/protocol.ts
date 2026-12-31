@@ -12,9 +12,14 @@ export type ValueType =
   | "url"
   | "bool"
   | "email"
+  | "duration"
+  | "uuid"
+  | "csv"
+  | "json"
   | { enum: string[] }
   | { regex: string }
-  | { range: { min: number | null; max: number | null } };
+  | { range: { min: number | null; max: number | null } }
+  | { stringLength: { min: number | null; max: number | null } };
 
 export interface ReadRef {
   file: string;
@@ -76,6 +81,7 @@ export interface Finding {
   fixId?: string;
   project?: string;
   configSource?: string;
+  confidence?: "confirmed" | "inferred" | "unresolved";
 }
 
 export interface TextEdit {
@@ -120,6 +126,7 @@ export interface AnalysisResult {
   files: SourceFile[];
   fixes: Fix[];
   dynamicAccess: ReadRef[];
+  configSources?: string[];
 }
 
 export interface ApplyOutcome {
@@ -148,11 +155,18 @@ export function formatValueType(valueType: ValueType | null): string {
   if (typeof valueType === "string") return valueType;
   if ("enum" in valueType) return `enum(${valueType.enum.join(" | ")})`;
   if ("regex" in valueType) return `regex(/${valueType.regex}/)`;
-  const { min, max } = valueType.range;
-  if (min !== null && max !== null) return `range(${min}..=${max})`;
-  if (min !== null) return `range(>=${min})`;
-  if (max !== null) return `range(<=${max})`;
-  return "int";
+  if ("range" in valueType) {
+    const { min, max } = valueType.range;
+    if (min !== null && max !== null) return `range(${min}..=${max})`;
+    if (min !== null) return `range(>=${min})`;
+    if (max !== null) return `range(<=${max})`;
+    return "int";
+  }
+  const { min, max } = valueType.stringLength;
+  if (min !== null && max !== null) return `string(${min}..=${max})`;
+  if (min !== null) return `string(>=${min})`;
+  if (max !== null) return `string(<=${max})`;
+  return "string";
 }
 
 export function severityRank(severity: Severity): number {

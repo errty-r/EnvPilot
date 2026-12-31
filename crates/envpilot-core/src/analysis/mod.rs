@@ -163,6 +163,15 @@ pub fn analyze_project_with_options(root: &Path, options: &AnalyzeOptions) -> An
     result.variables = variables;
     result.files = files;
     result.dynamic_access = dynamic_access;
+    for source in ws
+        .scopes
+        .iter()
+        .filter_map(|scope| scope.config_source.clone())
+    {
+        if !result.config_sources.contains(&source) {
+            result.config_sources.push(source);
+        }
+    }
     if let Some(project) = &options.project {
         filter_to_project(
             &mut result,
@@ -187,6 +196,9 @@ fn filter_to_project(result: &mut AnalysisResult, project: &str) {
         .variables
         .retain(|v| is_project(v.project.as_deref()));
     let prefix = format!("{project}/");
+    result
+        .config_sources
+        .retain(|source| source.starts_with(&format!("{project}/")) || !source.contains('/'));
     result
         .files
         .retain(|f| f.path == project || f.path.starts_with(&prefix));

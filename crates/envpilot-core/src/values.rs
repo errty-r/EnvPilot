@@ -355,6 +355,59 @@ pub fn validate(vt: &ValueType, value: &str) -> Result<(), String> {
                 Err("expected an email address".to_string())
             }
         }
+        ValueType::Duration => {
+            let ok = regex::Regex::new(r"^\d+(ms|s|m|h|d|w)$")
+                .unwrap()
+                .is_match(v);
+            if ok {
+                Ok(())
+            } else {
+                Err("expected a duration such as 15m, 30d or 5000ms".to_string())
+            }
+        }
+        ValueType::Uuid => {
+            let ok = regex::Regex::new(
+                r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            )
+            .unwrap()
+            .is_match(v);
+            if ok {
+                Ok(())
+            } else {
+                Err("expected a UUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)".to_string())
+            }
+        }
+        ValueType::Csv => {
+            if v.is_empty() || v.split(',').any(|part| part.trim().is_empty()) {
+                Err("expected a comma-separated list of values".to_string())
+            } else {
+                Ok(())
+            }
+        }
+        ValueType::Json => {
+            if serde_json::from_str::<serde_json::Value>(v).is_ok() {
+                Ok(())
+            } else {
+                Err("expected a JSON value".to_string())
+            }
+        }
+        ValueType::StringLength { min, max } => {
+            let len = v.chars().count();
+            let min_ok = min.map(|min| len >= min).unwrap_or(true);
+            let max_ok = max.map(|max| len <= max).unwrap_or(true);
+            if min_ok && max_ok {
+                Ok(())
+            } else {
+                Err(match (min, max) {
+                    (Some(min), Some(max)) => {
+                        format!("expected a string of length {min}..={max}")
+                    }
+                    (Some(min), None) => format!("expected a string of at least {min} characters"),
+                    (None, Some(max)) => format!("expected a string of at most {max} characters"),
+                    (None, None) => "expected a string".to_string(),
+                })
+            }
+        }
         ValueType::Enum(values) => {
             if values.iter().any(|allowed| allowed == v) {
                 Ok(())
@@ -457,6 +510,22 @@ mod tests {
         assert!(validate(&range, "5").is_ok());
         assert!(validate(&range, "11").is_err());
         assert!(validate(&range, "x").is_err());
+        assert!(validate(&ValueType::Duration, "15m").is_ok());
+        assert!(validate(&ValueType::Duration, "5000ms").is_ok());
+        assert!(validate(&ValueType::Duration, "15 minutes").is_err());
+        assert!(validate(&ValueType::Uuid, "123e4567-e89b-12d3-a456-426614174000").is_ok());
+        assert!(validate(&ValueType::Uuid, "not-a-uuid").is_err());
+        assert!(validate(&ValueType::Csv, "a, b, c").is_ok());
+        assert!(validate(&ValueType::Csv, "a,,b").is_err());
+        assert!(validate(&ValueType::Json, "{\"a\": 1}").is_ok());
+        assert!(validate(&ValueType::Json, "{a: 1}").is_err());
+        let len = ValueType::StringLength {
+            min: Some(2),
+            max: Some(5),
+        };
+        assert!(validate(&len, "abc").is_ok());
+        assert!(validate(&len, "a").is_err());
+        assert!(validate(&len, "abcdef").is_err());
     }
 
     #[test]

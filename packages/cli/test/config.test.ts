@@ -72,6 +72,28 @@ describe("envpilot CLI", () => {
     expect(resultExplicit.findings.every((f: { project?: string }) => !f.project)).toBe(true);
   });
 
+  test("ignore --project updates the service config", async () => {
+    const temp = tempDir("envpilot-cli-ignore-project-");
+    mkdirSync(join(temp, "service-a"), { recursive: true });
+    writeFileSync(join(temp, "envpilot.toml"), 'projects = ["service-a"]\n');
+    writeFileSync(join(temp, "service-a", "envpilot.toml"), "[types]\n");
+    const res = await run([
+      "ignore",
+      "invalid-format:PORT",
+      temp,
+      "--project",
+      "service-a",
+      "--json",
+    ]);
+    expect(res.code).toBe(0);
+    const parsed = JSON.parse(res.stdout);
+    expect(parsed.file).toBe("service-a/envpilot.toml");
+    expect(readFileSync(join(temp, "service-a", "envpilot.toml"), "utf8")).toContain(
+      "invalid-format:PORT",
+    );
+    expect(readFileSync(join(temp, "envpilot.toml"), "utf8")).not.toContain("invalid-format");
+  });
+
   test("config schema prints a JSON Schema covering project config keys", async () => {
     const res = await run(["config", "schema"]);
     expect(res.code).toBe(0);

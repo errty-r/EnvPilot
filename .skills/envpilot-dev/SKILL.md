@@ -177,6 +177,12 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   (`env_analysis.rs`, `config_analysis.rs`, `ci_analysis.rs`, `language_analysis.rs`,
   `csharp_analysis.rs`, `workspace_analysis.rs`, `workspace_config_analysis.rs`,
   `code_analysis.rs`) with shared `common/mod.rs` helpers (`write`, `rules_for`).
+- Project value types live in `model.rs::ValueType` / `config.rs::TypeSpec` /
+  `values.rs::validate`; adding a type touches those three, `fix.rs`, the protocol
+  schema/TS `ValueType`, `schemas/envpilot.schema.json` and the init template.
+- MCP tools live in `packages/cli/src/lib/mcp/tools.ts`: analyze/doctor/rules/
+  explain/diff, config_inspect/config_validate/check, generate/sync/fix/ignore
+  (project-scoped ignore uses engine `rule.ignore` `project`).
 - Project configs are auto-discovered per service (`scanner::discover_project_configs`)
   and merged with `Config::merge_service`; `analyze_project_with_options` supports
   `AnalyzeOptions { config_path, project }` (engine `analyze` params `config`,

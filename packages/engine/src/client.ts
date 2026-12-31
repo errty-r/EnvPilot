@@ -98,11 +98,17 @@ export class EngineClient {
   }
 
   /** Adds `rule` or `rule:VARIABLE` to the project ignore list and re-analyses. */
-  ignoreRule(root: string, rule: string, variable?: string): Promise<IgnoreResult> {
+  ignoreRule(
+    root: string,
+    rule: string,
+    variable?: string,
+    project?: string,
+  ): Promise<IgnoreResult> {
     return this.request<IgnoreResult>("rule.ignore", {
       root,
       rule,
       ...(variable ? { variable } : {}),
+      ...(project ? { project } : {}),
     });
   }
 
@@ -315,11 +321,12 @@ export async function ignoreRuleOnce(
   root: string,
   rule: string,
   variable?: string,
+  project?: string,
 ): Promise<IgnoreResult> {
   const client = new EngineClient();
   try {
     await client.initialize();
-    return await client.ignoreRule(root, rule, variable);
+    return await client.ignoreRule(root, rule, variable, project);
   } finally {
     client.close();
   }

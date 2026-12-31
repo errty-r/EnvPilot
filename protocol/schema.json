@@ -4,43 +4,174 @@
   "title": "EnvPilot engine protocol v1",
   "description": "Source of truth for the JSON payloads exchanged between envpilot-engine and its clients (CLI, TUI, future GUI). Rust structs in crates/envpilot-core/src/model.rs and TypeScript types in packages/engine/src/protocol.ts must match this schema.",
   "type": "object",
-  "required": ["protocolVersion", "engineVersion", "root", "summary", "findings", "variables", "files", "fixes", "dynamicAccess"],
+  "required": [
+    "protocolVersion",
+    "engineVersion",
+    "root",
+    "summary",
+    "findings",
+    "variables",
+    "files",
+    "fixes",
+    "dynamicAccess"
+  ],
   "properties": {
-    "protocolVersion": { "const": 1 },
-    "engineVersion": { "type": "string", "examples": ["0.1.0"] },
-    "root": { "type": "string", "description": "Absolute path of the analyzed project root." },
-    "summary": { "$ref": "#/$defs/Summary" },
-    "findings": { "type": "array", "items": { "$ref": "#/$defs/Finding" } },
-    "variables": { "type": "array", "items": { "$ref": "#/$defs/VariableReport" } },
-    "files": { "type": "array", "items": { "$ref": "#/$defs/SourceFile" } },
-    "fixes": { "type": "array", "items": { "$ref": "#/$defs/Fix" } },
-    "dynamicAccess": { "type": "array", "items": { "$ref": "#/$defs/ReadRef" } }
+    "protocolVersion": {
+      "const": 1
+    },
+    "engineVersion": {
+      "type": "string",
+      "examples": [
+        "0.1.0"
+      ]
+    },
+    "root": {
+      "type": "string",
+      "description": "Absolute path of the analyzed project root."
+    },
+    "summary": {
+      "$ref": "#/$defs/Summary"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Finding"
+      }
+    },
+    "variables": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/VariableReport"
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SourceFile"
+      }
+    },
+    "fixes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Fix"
+      }
+    },
+    "dynamicAccess": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ReadRef"
+      }
+    },
+    "configSources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
   },
   "additionalProperties": false,
   "$defs": {
-    "Severity": { "enum": ["error", "warning", "info"] },
+    "Severity": {
+      "enum": [
+        "error",
+        "warning",
+        "info"
+      ]
+    },
     "ValueType": {
       "oneOf": [
-        { "enum": ["string", "int", "port", "url", "bool", "email"] },
+        {
+          "enum": [
+            "string",
+            "int",
+            "port",
+            "url",
+            "bool",
+            "email",
+            "duration",
+            "uuid",
+            "csv",
+            "json"
+          ]
+        },
         {
           "type": "object",
-          "required": ["enum"],
-          "properties": { "enum": { "type": "array", "items": { "type": "string" }, "minItems": 1 } },
+          "required": [
+            "enum"
+          ],
+          "properties": {
+            "enum": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          },
           "additionalProperties": false
         },
         {
           "type": "object",
-          "required": ["regex"],
-          "properties": { "regex": { "type": "string", "minLength": 1 } },
+          "required": [
+            "regex"
+          ],
+          "properties": {
+            "regex": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "additionalProperties": false
         },
         {
           "type": "object",
-          "required": ["range"],
+          "required": [
+            "range"
+          ],
           "properties": {
             "range": {
               "type": "object",
-              "properties": { "min": { "type": ["integer", "null"] }, "max": { "type": ["integer", "null"] } },
+              "properties": {
+                "min": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "max": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "stringLength"
+          ],
+          "properties": {
+            "stringLength": {
+              "type": "object",
+              "properties": {
+                "min": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "max": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
               "additionalProperties": false
             }
           },
@@ -50,243 +181,690 @@
     },
     "Summary": {
       "type": "object",
-      "required": ["errors", "warnings", "infos", "variables", "files", "reads", "fixes", "dynamicAccess"],
+      "required": [
+        "errors",
+        "warnings",
+        "infos",
+        "variables",
+        "files",
+        "reads",
+        "fixes",
+        "dynamicAccess"
+      ],
       "properties": {
-        "errors": { "type": "integer", "minimum": 0 },
-        "warnings": { "type": "integer", "minimum": 0 },
-        "infos": { "type": "integer", "minimum": 0 },
-        "variables": { "type": "integer", "minimum": 0 },
-        "files": { "type": "integer", "minimum": 0 },
-        "reads": { "type": "integer", "minimum": 0 },
-        "fixes": { "type": "integer", "minimum": 0 },
-        "dynamicAccess": { "type": "integer", "minimum": 0 }
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warnings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "infos": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "variables": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reads": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fixes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dynamicAccess": {
+          "type": "integer",
+          "minimum": 0
+        }
       },
       "additionalProperties": false
     },
     "ReadRef": {
       "type": "object",
-      "required": ["file", "line", "column", "source"],
+      "required": [
+        "file",
+        "line",
+        "column",
+        "source"
+      ],
       "properties": {
-        "file": { "type": "string" },
-        "line": { "type": "integer", "minimum": 1 },
-        "column": { "type": "integer", "minimum": 1 },
-        "source": { "type": "string", "examples": ["process.env", "import.meta.env", "bun.env", "deno.env"] }
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source": {
+          "type": "string",
+          "examples": [
+            "process.env",
+            "import.meta.env",
+            "bun.env",
+            "deno.env"
+          ]
+        }
       },
       "additionalProperties": false
     },
     "Occurrence": {
       "type": "object",
-      "required": ["file", "line", "column", "source", "valueState", "secret"],
+      "required": [
+        "file",
+        "line",
+        "column",
+        "source",
+        "valueState",
+        "secret"
+      ],
       "properties": {
-        "file": { "type": "string" },
-        "line": { "type": "integer", "minimum": 1 },
-        "column": { "type": "integer", "minimum": 1 },
-        "source": { "enum": ["example", "env", "compose", "dockerfile", "kubernetes", "github", "gitlab"] },
-        "envFile": { "enum": ["example", "local"] },
-        "value": { "type": "string", "description": "Masked with asterisks when the value is sensitive." },
-        "valueState": { "enum": ["value", "empty", "placeholder", "unset", "reference"] },
-        "secret": { "type": "boolean" },
-        "service": { "type": "string", "description": "Compose service or CI scope." }
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source": {
+          "enum": [
+            "example",
+            "env",
+            "compose",
+            "dockerfile",
+            "kubernetes",
+            "github",
+            "gitlab"
+          ]
+        },
+        "envFile": {
+          "enum": [
+            "example",
+            "local"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "description": "Masked with asterisks when the value is sensitive."
+        },
+        "valueState": {
+          "enum": [
+            "value",
+            "empty",
+            "placeholder",
+            "unset",
+            "reference"
+          ]
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "service": {
+          "type": "string",
+          "description": "Compose service or CI scope."
+        }
       },
       "additionalProperties": false
     },
     "Presence": {
       "type": "object",
-      "required": ["example", "local", "ci", "compose", "code"],
+      "required": [
+        "example",
+        "local",
+        "ci",
+        "compose",
+        "code"
+      ],
       "properties": {
-        "example": { "type": "boolean" },
-        "local": { "type": "boolean" },
-        "ci": { "type": "boolean" },
-        "compose": { "type": "boolean" },
-        "code": { "type": "boolean" },
-        "dockerfile": { "type": "boolean" },
-        "kubernetes": { "type": "boolean" }
+        "example": {
+          "type": "boolean"
+        },
+        "local": {
+          "type": "boolean"
+        },
+        "ci": {
+          "type": "boolean"
+        },
+        "compose": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "boolean"
+        },
+        "dockerfile": {
+          "type": "boolean"
+        },
+        "kubernetes": {
+          "type": "boolean"
+        }
       },
       "additionalProperties": false
     },
     "VariableReport": {
       "type": "object",
-      "required": ["name", "valueType", "typeSource", "occurrences", "reads", "presence"],
+      "required": [
+        "name",
+        "valueType",
+        "typeSource",
+        "occurrences",
+        "reads",
+        "presence"
+      ],
       "properties": {
-        "name": { "type": "string" },
-        "project": { "type": "string" },
-        "valueType": { "oneOf": [{ "$ref": "#/$defs/ValueType" }, { "type": "null" }] },
-        "typeSource": { "enum": ["config", "code", "inferred", null] },
-        "occurrences": { "type": "array", "items": { "$ref": "#/$defs/Occurrence" } },
-        "reads": { "type": "array", "items": { "$ref": "#/$defs/ReadRef" } },
-        "presence": { "$ref": "#/$defs/Presence" }
+        "name": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "valueType": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ValueType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "typeSource": {
+          "enum": [
+            "config",
+            "code",
+            "inferred",
+            null
+          ]
+        },
+        "occurrences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Occurrence"
+          }
+        },
+        "reads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReadRef"
+          }
+        },
+        "presence": {
+          "$ref": "#/$defs/Presence"
+        }
       },
       "additionalProperties": false
     },
     "Finding": {
       "type": "object",
-      "required": ["rule", "severity", "message"],
+      "required": [
+        "rule",
+        "severity",
+        "message"
+      ],
       "properties": {
-        "rule": { "type": "string" },
-        "severity": { "$ref": "#/$defs/Severity" },
-        "message": { "type": "string" },
-        "hint": { "type": "string" },
-        "variable": { "type": "string" },
-        "file": { "type": "string" },
-        "line": { "type": "integer", "minimum": 1 },
-        "column": { "type": "integer", "minimum": 1 },
-        "source": { "type": "string" },
-        "fixId": { "type": "string" },
-        "project": { "type": "string" },
-        "configSource": { "type": "string" }
+        "rule": {
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "message": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        },
+        "variable": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source": {
+          "type": "string"
+        },
+        "fixId": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "configSource": {
+          "type": "string"
+        },
+        "confidence": {
+          "enum": [
+            "confirmed",
+            "inferred",
+            "unresolved"
+          ]
+        }
       },
       "additionalProperties": false
     },
     "TextEdit": {
       "type": "object",
-      "required": ["start", "end", "newText"],
+      "required": [
+        "start",
+        "end",
+        "newText"
+      ],
       "properties": {
-        "start": { "type": "integer", "minimum": 0, "description": "UTF-8 byte offset." },
-        "end": { "type": "integer", "minimum": 0, "description": "UTF-8 byte offset." },
-        "newText": { "type": "string" }
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "UTF-8 byte offset."
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "UTF-8 byte offset."
+        },
+        "newText": {
+          "type": "string"
+        }
       },
       "additionalProperties": false
     },
     "Fix": {
       "type": "object",
-      "required": ["id", "rule", "title", "file", "safety", "edits"],
+      "required": [
+        "id",
+        "rule",
+        "title",
+        "file",
+        "safety",
+        "edits"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "rule": { "type": "string" },
-        "title": { "type": "string" },
-        "file": { "type": "string" },
-        "line": { "type": "integer", "minimum": 1 },
-        "safety": { "enum": ["safe", "review"] },
-        "edits": { "type": "array", "items": { "$ref": "#/$defs/TextEdit" }, "minItems": 1 }
+        "id": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "safety": {
+          "enum": [
+            "safe",
+            "review"
+          ]
+        },
+        "edits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TextEdit"
+          },
+          "minItems": 1
+        }
       },
       "additionalProperties": false
     },
     "RuleInfo": {
       "type": "object",
-      "required": ["id", "title", "description", "category", "defaultSeverity", "hint"],
+      "required": [
+        "id",
+        "title",
+        "description",
+        "category",
+        "defaultSeverity",
+        "hint"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "title": { "type": "string" },
-        "description": { "type": "string" },
-        "category": { "type": "string" },
-        "defaultSeverity": { "$ref": "#/$defs/Severity" },
-        "hint": { "type": "string" }
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "defaultSeverity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "hint": {
+          "type": "string"
+        }
       },
       "additionalProperties": false
     },
     "IgnoreResult": {
       "type": "object",
-      "required": ["file", "entry", "added", "result"],
+      "required": [
+        "file",
+        "entry",
+        "added",
+        "result"
+      ],
       "properties": {
-        "file": { "type": "string" },
-        "entry": { "type": "string" },
-        "added": { "type": "boolean" },
-        "result": { "type": "object" }
+        "file": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "added": {
+          "type": "boolean"
+        },
+        "result": {
+          "type": "object"
+        }
       },
       "additionalProperties": false
     },
     "SourceFile": {
       "type": "object",
-      "required": ["path", "kind", "gitIgnored", "gitTracked"],
+      "required": [
+        "path",
+        "kind",
+        "gitIgnored",
+        "gitTracked"
+      ],
       "properties": {
-        "path": { "type": "string" },
-        "kind": { "enum": ["dotenv-example", "dotenv-local", "compose", "dockerfile", "kubernetes", "github-workflow", "gitlab-ci"] },
-        "gitIgnored": { "type": "boolean" },
-        "gitTracked": { "type": ["boolean", "null"] }
+        "path": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "dotenv-example",
+            "dotenv-local",
+            "compose",
+            "dockerfile",
+            "kubernetes",
+            "github-workflow",
+            "gitlab-ci"
+          ]
+        },
+        "gitIgnored": {
+          "type": "boolean"
+        },
+        "gitTracked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
       },
       "additionalProperties": false
     },
     "EnvDiffEntry": {
       "type": "object",
-      "required": ["key", "status", "masked"],
+      "required": [
+        "key",
+        "status",
+        "masked"
+      ],
       "properties": {
-        "key": { "type": "string" },
-        "status": { "enum": ["onlyLeft", "onlyRight", "changed"] },
-        "leftValue": { "type": "string" },
-        "rightValue": { "type": "string" },
-        "leftLine": { "type": "integer", "minimum": 1 },
-        "rightLine": { "type": "integer", "minimum": 1 },
-        "masked": { "type": "boolean" }
+        "key": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "onlyLeft",
+            "onlyRight",
+            "changed"
+          ]
+        },
+        "leftValue": {
+          "type": "string"
+        },
+        "rightValue": {
+          "type": "string"
+        },
+        "leftLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rightLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "masked": {
+          "type": "boolean"
+        }
       },
       "additionalProperties": false
     },
     "EnvDiffResult": {
       "type": "object",
-      "required": ["left", "right", "entries", "leftErrors", "rightErrors"],
+      "required": [
+        "left",
+        "right",
+        "entries",
+        "leftErrors",
+        "rightErrors"
+      ],
       "properties": {
-        "left": { "type": "string" },
-        "right": { "type": "string" },
-        "entries": { "type": "array", "items": { "$ref": "#/$defs/EnvDiffEntry" } },
-        "leftErrors": { "type": "array", "items": { "type": "string" } },
-        "rightErrors": { "type": "array", "items": { "type": "string" } }
+        "left": {
+          "type": "string"
+        },
+        "right": {
+          "type": "string"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnvDiffEntry"
+          }
+        },
+        "leftErrors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rightErrors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       },
       "additionalProperties": false
     },
     "EnvSyncResult": {
       "type": "object",
-      "required": ["source", "target", "keys", "written"],
+      "required": [
+        "source",
+        "target",
+        "keys",
+        "written"
+      ],
       "properties": {
-        "source": { "type": "string" },
-        "target": { "type": "string" },
-        "keys": { "type": "array", "items": { "type": "string" } },
-        "written": { "type": "boolean" },
-        "backupDir": { "type": "string" }
+        "source": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "written": {
+          "type": "boolean"
+        },
+        "backupDir": {
+          "type": "string"
+        }
       },
       "additionalProperties": false
     },
     "EnvGenerateTarget": {
       "type": "object",
-      "required": ["target", "keys", "written"],
+      "required": [
+        "target",
+        "keys",
+        "written"
+      ],
       "properties": {
-        "target": { "type": "string" },
-        "keys": { "type": "array", "items": { "type": "string" } },
-        "written": { "type": "boolean" },
-        "backupDir": { "type": "string" }
+        "target": {
+          "type": "string"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "written": {
+          "type": "boolean"
+        },
+        "backupDir": {
+          "type": "string"
+        }
       },
       "additionalProperties": false
     },
     "EnvGenerateResult": {
       "type": "object",
-      "required": ["target", "keys", "written"],
+      "required": [
+        "target",
+        "keys",
+        "written"
+      ],
       "properties": {
-        "target": { "type": "string", "examples": [".env.example"] },
-        "keys": { "type": "array", "items": { "type": "string" } },
-        "written": { "type": "boolean" },
-        "backupDir": { "type": "string" },
-        "targets": { "type": "array", "items": { "$ref": "#/$defs/EnvGenerateTarget" } }
+        "target": {
+          "type": "string",
+          "examples": [
+            ".env.example"
+          ]
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "written": {
+          "type": "boolean"
+        },
+        "backupDir": {
+          "type": "string"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnvGenerateTarget"
+          }
+        }
       },
       "additionalProperties": false
     },
     "GenerateApplyResult": {
       "type": "object",
-      "required": ["generation", "result"],
+      "required": [
+        "generation",
+        "result"
+      ],
       "properties": {
-        "generation": { "$ref": "#/$defs/EnvGenerateResult" },
-        "result": { "type": "object" }
+        "generation": {
+          "$ref": "#/$defs/EnvGenerateResult"
+        },
+        "result": {
+          "type": "object"
+        }
       },
       "additionalProperties": false
     },
     "DoctorCheck": {
       "type": "object",
-      "required": ["id", "label", "status", "message"],
+      "required": [
+        "id",
+        "label",
+        "status",
+        "message"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "label": { "type": "string" },
-        "status": { "enum": ["ok", "info", "warning", "error"] },
-        "message": { "type": "string" },
-        "hint": { "type": "string" }
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "info",
+            "warning",
+            "error"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        }
       },
       "additionalProperties": false
     },
     "DoctorResult": {
       "type": "object",
-      "required": ["root", "engineVersion", "protocolVersion", "ok", "checks"],
+      "required": [
+        "root",
+        "engineVersion",
+        "protocolVersion",
+        "ok",
+        "checks"
+      ],
       "properties": {
-        "root": { "type": "string" },
-        "engineVersion": { "type": "string" },
-        "protocolVersion": { "type": "integer", "minimum": 1 },
-        "ok": { "type": "boolean" },
-        "checks": { "type": "array", "items": { "$ref": "#/$defs/DoctorCheck" } }
+        "root": {
+          "type": "string"
+        },
+        "engineVersion": {
+          "type": "string"
+        },
+        "protocolVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DoctorCheck"
+          }
+        }
       },
       "additionalProperties": false
     }
