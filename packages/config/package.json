@@ -1,6 +1,6 @@
 {
   "name": "@envpilot/config",
-  "version": "1.15.13",
+  "version": "1.15.14",
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",

@@ -52,7 +52,8 @@ Responses echo `id`; server-initiated notifications have `method` and no `id`
 ## Changing `AnalysisResult` / `Finding` / `Fix`
 
 1. Edit Rust struct in `model.rs` (serde rename camelCase). Update construction in
-   `crates/envpilot-core/src/lib.rs` and `fix.rs`.
+   `crates/envpilot-core/src/analysis/mod.rs` (and `analysis/rules/` when findings
+   change) and `fix.rs`.
 2. Update `protocol/schema.json` (`required`, `properties`, `$defs`).
 3. Update `packages/engine/src/protocol.ts`.
 4. Update consumers: `packages/cli/src/format/` (`pretty`, `github`, `sarif`,

@@ -6,8 +6,10 @@ description: Add a new analysis rule (finding) to EnvPilot's Rust core, optional
 # Adding an analysis rule
 
 All analysis lives in `crates/envpilot-core`. Rules are not a plugin system: each
-rule is a small block in `Ctx::run_rules` (`src/lib.rs`) over already-collected
-data. Adding a rule touches 3–5 files.
+rule is a method on `Ctx` in `src/analysis/rules/` (called from `Ctx::run_rules` in
+`rules/mod.rs`) over already-collected data. Pick the matching rule group
+(`sources.rs`, `security.rs`, `env.rs`, `ci.rs`) or add a new module declared in
+`rules/mod.rs`. Adding a rule touches 3–5 files.
 
 ## 1. Choose the data source
 
@@ -35,8 +37,8 @@ ids are unique and every field is non-empty.
 
 ## 2. Emit the finding
 
-Inside `run_rules` (after the data sections, before per-occurrence rules if you need
-occurrence-level checks):
+Inside the matching `analysis/rules/*.rs` method (after the data sections, before
+per-occurrence rules if you need occurrence-level checks):
 
 ```rust
 self.push(
