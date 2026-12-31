@@ -252,6 +252,65 @@ pub fn discover_config_sources(root: &Path, config: &Config) -> ConfigSources {
     out
 }
 
+/// Finds nested project config files (`envpilot.toml`, falling back to
+/// `envpilot.json`). Returns `(project_dir_relative_to_root, config_path)`.
+/// When the root config lists `projects`, only those directories are checked;
+/// otherwise the workspace is walked recursively.
+pub fn discover_project_configs(root: &Path, config: &Config) -> Vec<(String, PathBuf)> {
+    let config_in_dir = |dir: &Path| -> Option<(String, PathBuf)> {
+        if dir == root {
+            return None;
+        }
+        let toml = dir.join(crate::config::CONFIG_FILE_TOML);
+        let json = dir.join(crate::config::CONFIG_FILE_JSON);
+        let file = if toml.is_file() {
+            toml
+        } else if json.is_file() {
+            json
+        } else {
+            return None;
+        };
+        let rel = dir.strip_prefix(root).ok()?;
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if rel.is_empty() {
+            return None;
+        }
+        Some((rel, file))
+    };
+    let mut found: BTreeMap<String, PathBuf> = BTreeMap::new();
+    if !config.projects.is_empty() {
+        for project in &config.projects {
+            if let Some(dir) = safe_project_dir(root, project) {
+                if let Some((rel, file)) = config_in_dir(&dir) {
+                    found.insert(rel, file);
+                }
+            }
+        }
+    } else {
+        for (rel, path) in walk_config_files(root, root, &config.exclude, None) {
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name != crate::config::CONFIG_FILE_TOML && name != crate::config::CONFIG_FILE_JSON {
+                continue;
+            }
+            let Some((dir_rel, _)) = rel.rsplit_once('/') else {
+                continue;
+            };
+            if let Some((rel, file)) = config_in_dir(&root.join(dir_rel)) {
+                let has_toml = found
+                    .get(&rel)
+                    .and_then(|existing| existing.file_name())
+                    .is_some_and(|n| n == crate::config::CONFIG_FILE_TOML);
+                if name == crate::config::CONFIG_FILE_TOML || !has_toml {
+                    found.insert(rel, file);
+                }
+            }
+        }
+    }
+    found.into_iter().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,6 +324,29 @@ mod tests {
         assert_eq!(dotenv_role(".env.sample"), Some("example"));
         assert_eq!(dotenv_role(".environment"), None);
         assert_eq!(dotenv_role("environment"), None);
+    }
+
+    #[test]
+    fn discovers_nested_project_configs() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("services/a")).unwrap();
+        std::fs::create_dir_all(root.join("services/b")).unwrap();
+        std::fs::write(
+            root.join("services/a/envpilot.toml"),
+            "required = [\"A\"]\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("services/b/envpilot.json"), "{}").unwrap();
+        let cfg = Config::default();
+        let found = discover_project_configs(root, &cfg);
+        let dirs: Vec<&str> = found.iter().map(|(d, _)| d.as_str()).collect();
+        assert_eq!(dirs, vec!["services/a", "services/b"]);
+
+        let scoped: Config = toml::from_str("projects = [\"services/a\"]\n").unwrap();
+        let found = discover_project_configs(root, &scoped);
+        let dirs: Vec<&str> = found.iter().map(|(d, _)| d.as_str()).collect();
+        assert_eq!(dirs, vec!["services/a"]);
     }
 
     #[test]

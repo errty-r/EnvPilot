@@ -77,13 +77,12 @@ fn flatten_json(
     }
 }
 
-/// Reads appsettings*.json files and flattens JSON paths (`Section:Property`)
-/// into double-underscore environment variable names (`Section__Property`).
-pub fn discover_appsettings(
+/// Reads appsettings*.json files and returns flattened keys per file.
+pub fn discover_appsettings_entries(
     root: &Path,
     exclude: &[String],
-) -> BTreeMap<String, serde_json::Value> {
-    let mut out = BTreeMap::new();
+) -> Vec<(String, BTreeMap<String, serde_json::Value>)> {
+    let mut entries = Vec::new();
     for (rel, path) in walk_metadata_files(root, exclude) {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
@@ -100,8 +99,22 @@ pub fn discover_appsettings(
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) else {
             continue;
         };
-        let _ = &rel;
-        flatten_json("", &value, &mut out);
+        let mut flattened = BTreeMap::new();
+        flatten_json("", &value, &mut flattened);
+        entries.push((rel, flattened));
+    }
+    entries
+}
+
+/// Reads appsettings*.json files and flattens JSON paths (`Section:Property`)
+/// into double-underscore environment variable names (`Section__Property`).
+pub fn discover_appsettings(
+    root: &Path,
+    exclude: &[String],
+) -> BTreeMap<String, serde_json::Value> {
+    let mut out = BTreeMap::new();
+    for (_, flattened) in discover_appsettings_entries(root, exclude) {
+        out.extend(flattened);
     }
     out
 }

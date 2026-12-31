@@ -3,6 +3,7 @@
 
 mod ctx;
 mod rules;
+mod workspace;
 
 use crate::fix;
 use crate::model::{
@@ -14,13 +15,14 @@ use crate::sources::{Origin, RawDecl};
 use crate::values::{
     infer_type, is_placeholder, is_weak_value, looks_like_secret, mask_secret, value_is_sensitive,
 };
-use crate::{config::Config, dockerfile, k8s, scanner};
+use crate::{dockerfile, k8s, scanner};
 use ctx::{
     Acc, Ctx, alias_value, appsettings_value, classify_value, is_builtin_read, is_test_file,
     new_acc, source_rank,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use workspace::{Scope, ScopeInputs, build_scope_inputs, load_workspace};
 
 #[derive(Clone, Copy)]
 enum PresenceTarget {
@@ -73,74 +75,113 @@ fn record_decl(
     acc.items.push((occ, raw));
 }
 
-fn config_file_name(root: &Path) -> Option<String> {
-    if root.join(crate::config::CONFIG_FILE_TOML).is_file() {
-        Some(crate::config::CONFIG_FILE_TOML.to_string())
-    } else if root.join(crate::config::CONFIG_FILE_JSON).is_file() {
-        Some(crate::config::CONFIG_FILE_JSON.to_string())
-    } else {
-        None
-    }
-}
-
 /// Analyzes a project rooted at `root` and returns a deterministic report.
 pub fn analyze_project(root: &Path) -> AnalysisResult {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let root_str = root.to_string_lossy().to_string();
-    let mut result = AnalysisResult::empty(&root_str);
-    let mut config_findings: Vec<Finding> = Vec::new();
-
-    let config = match Config::load(&root) {
-        Ok(loaded) => loaded.config,
-        Err(err) => {
-            config_findings.push(Finding {
-                rule: "config-error".into(),
-                severity: Severity::Error,
-                message: err.message,
-                hint: Some(format!("Fix {} or remove it to use defaults", err.file)),
-                variable: None,
-                file: Some(err.file.into()),
-                line: None,
-                column: None,
-                source: Some("config".into()),
-                fix_id: None,
-                project: None,
-                config_source: Some(err.file.to_string()),
-            });
-            Config::default()
-        }
-    };
-    let config_source = config_file_name(&root);
-
-    let sources = scanner::discover_config_sources(&root, &config);
-    let compose = scanner::scan_compose_sources(&sources.compose);
-    let ci = scanner::scan_ci_sources(&root, &sources);
-    let mut code = scanner::scan_code(&root, &config.exclude);
-    let appsettings = scanner::discover_appsettings(&root, &config.exclude);
-    for (name, file) in scanner::discover_library_vars(&root, &config.exclude) {
-        code.reads.push(crate::code::CodeRead {
-            name,
-            file,
-            line: 1,
-            column: 1,
-            source: "library:PackageReference".to_string(),
-            optional: true,
-        });
-    }
-    for name in &config.extra_variables {
-        if !name.is_empty() {
-            code.reads.push(crate::code::CodeRead {
-                name: name.clone(),
-                file: "envpilot.toml".to_string(),
-                line: 1,
-                column: 1,
-                source: "config:extra-variable".to_string(),
-                optional: true,
-            });
-        }
-    }
+    let ws = load_workspace(&root);
+    let discovered = scanner::discover_config_sources(&root, &ws.root_config);
+    let code_all = scanner::scan_code(&root, &ws.root_config.exclude);
+    let appsettings_entries = scanner::discover_appsettings_entries(&root, &ws.root_config.exclude);
+    let library_vars = scanner::discover_library_vars(&root, &ws.root_config.exclude);
     let git = GitInfo::discover(&root);
 
+    let mut result = AnalysisResult::empty(&root_str);
+    let mut findings: Vec<Finding> = ws.config_findings.clone();
+    let mut fixes = Vec::new();
+    let mut variables: Vec<VariableReport> = Vec::new();
+    let mut files: Vec<SourceFile> = Vec::new();
+    let mut dynamic_access: Vec<ReadRef> = Vec::new();
+
+    for (index, scope) in ws.scopes.iter().enumerate() {
+        let inputs = build_scope_inputs(
+            &root,
+            &ws,
+            index,
+            &discovered,
+            &code_all,
+            &appsettings_entries,
+            &library_vars,
+        );
+        let scope_result = analyze_scope(&root, scope, inputs, &git);
+        findings.extend(scope_result.findings);
+        fixes.extend(scope_result.fixes);
+        variables.extend(scope_result.variables);
+        files.extend(scope_result.files);
+        dynamic_access.extend(scope_result.dynamic_access);
+    }
+
+    findings.sort_by(compare_findings);
+    variables.sort_by(|a, b| a.name.cmp(&b.name).then(a.project.cmp(&b.project)));
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files.dedup_by(|a, b| a.path == b.path);
+    dynamic_access.sort_by(|a, b| {
+        a.file
+            .cmp(&b.file)
+            .then(a.line.cmp(&b.line))
+            .then(a.column.cmp(&b.column))
+    });
+    dynamic_access.dedup_by(|a, b| {
+        a.file == b.file && a.line == b.line && a.column == b.column && a.source == b.source
+    });
+
+    result.summary = Summary {
+        errors: findings
+            .iter()
+            .filter(|f| f.severity == Severity::Error)
+            .count(),
+        warnings: findings
+            .iter()
+            .filter(|f| f.severity == Severity::Warning)
+            .count(),
+        infos: findings
+            .iter()
+            .filter(|f| f.severity == Severity::Info)
+            .count(),
+        variables: variables.len(),
+        files: files.len(),
+        reads: variables.iter().map(|v| v.reads.len()).sum(),
+        fixes: fixes.len(),
+        dynamic_access: dynamic_access.len(),
+    };
+    result.findings = findings;
+    result.fixes = fixes;
+    result.variables = variables;
+    result.files = files;
+    result.dynamic_access = dynamic_access;
+    result
+}
+
+fn compare_findings(a: &Finding, b: &Finding) -> std::cmp::Ordering {
+    a.severity
+        .rank()
+        .cmp(&b.severity.rank())
+        .then_with(|| a.file.cmp(&b.file))
+        .then_with(|| a.line.cmp(&b.line))
+        .then_with(|| a.column.cmp(&b.column))
+        .then_with(|| a.rule.cmp(&b.rule))
+        .then_with(|| a.variable.cmp(&b.variable))
+        .then_with(|| a.message.cmp(&b.message))
+        .then_with(|| a.project.cmp(&b.project))
+        .then_with(|| a.config_source.cmp(&b.config_source))
+}
+
+fn analyze_scope(root: &Path, scope: &Scope, inputs: ScopeInputs, git: &GitInfo) -> AnalysisResult {
+    let root_str = root.to_string_lossy().to_string();
+    let mut result = AnalysisResult::empty(&root_str);
+    let config = scope.config.clone();
+    let sources = inputs.sources;
+    let compose = inputs.compose;
+    let ci = inputs.ci;
+    let code = inputs.code;
+    let appsettings = inputs.appsettings;
+    let config_source = scope.config_source.clone();
+    let project = if scope.prefix.is_empty() {
+        None
+    } else {
+        Some(scope.prefix.clone())
+    };
+    let git = git.clone();
     let mut vars: BTreeMap<String, Acc> = BTreeMap::new();
 
     // Code reads. C# configuration reads are deferred until env sources are loaded so
@@ -429,7 +470,7 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
     let local_paths = sources.local_paths.clone();
 
     let mut ctx = Ctx {
-        root: root.clone(),
+        root: root.to_path_buf(),
         config,
         sources,
         compose,
@@ -448,28 +489,15 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         required_read_vars,
         required_ci_vars,
         local_paths,
-        project: None,
+        project,
         config_source,
     };
     ctx.interp = ctx.compose.interpolations.clone();
     ctx.run_rules();
-    ctx.findings.extend(config_findings);
 
     // Sort findings deterministically.
     let mut findings = ctx.findings;
-    findings.sort_by(|a, b| {
-        a.severity
-            .rank()
-            .cmp(&b.severity.rank())
-            .then_with(|| a.file.cmp(&b.file))
-            .then_with(|| a.line.cmp(&b.line))
-            .then_with(|| a.column.cmp(&b.column))
-            .then_with(|| a.rule.cmp(&b.rule))
-            .then_with(|| a.variable.cmp(&b.variable))
-            .then_with(|| a.message.cmp(&b.message))
-            .then_with(|| a.project.cmp(&b.project))
-            .then_with(|| a.config_source.cmp(&b.config_source))
-    });
+    findings.sort_by(compare_findings);
 
     // Fixes.
     let (fixes, fixed_findings) = fix::build_fixes(&root, &ctx.config, &ctx.sources, findings);

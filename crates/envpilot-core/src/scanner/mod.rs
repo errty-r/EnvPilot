@@ -8,9 +8,9 @@ mod git;
 mod metadata;
 
 pub use code_scan::scan_code;
-pub use config_files::discover_config_sources;
+pub use config_files::{discover_config_sources, discover_project_configs};
 pub use git::GitInfo;
-pub use metadata::{discover_appsettings, discover_library_vars};
+pub use metadata::{discover_appsettings, discover_appsettings_entries, discover_library_vars};
 
 use crate::ci;
 use crate::compose;

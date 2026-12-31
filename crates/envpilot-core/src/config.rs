@@ -132,6 +132,38 @@ fn glob_match(pattern: &str, value: &str) -> bool {
     p == pattern.len()
 }
 
+/// Resolves `path` relative to a workspace-relative directory `prefix`, with
+/// lexical `..` processing (`service-a` + `../infra/compose.yml` -> `infra/compose.yml`).
+pub(crate) fn join_relative_path(prefix: &str, path: &str) -> String {
+    let normalized = path.replace('\\', "/");
+    if normalized.starts_with('/') {
+        return normalized;
+    }
+    let mut parts: Vec<String> = prefix
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .map(str::to_string)
+        .collect();
+    for segment in normalized.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                if let Some(last) = parts.last() {
+                    if last != ".." {
+                        parts.pop();
+                    } else {
+                        parts.push("..".into());
+                    }
+                } else {
+                    parts.push("..".into());
+                }
+            }
+            other => parts.push(other.to_string()),
+        }
+    }
+    parts.join("/")
+}
+
 impl Config {
     /// Loads project configuration. `envpilot.toml` takes precedence over the
     /// legacy `envpilot.json`; when neither exists, defaults are returned.
@@ -184,6 +216,33 @@ impl Config {
             })?;
         }
         Ok(())
+    }
+
+    /// Merges a service config over the workspace root config. Service rule
+    /// lists are scoped to that service by the caller; maps override root keys
+    /// and `exclude` paths are resolved relative to the service directory.
+    pub fn merge_service(base: &Config, service: &Config, prefix: &str) -> Config {
+        let mut out = base.clone();
+        out.required.extend(service.required.iter().cloned());
+        out.ignore.extend(service.ignore.iter().cloned());
+        out.ci_required.extend(service.ci_required.iter().cloned());
+        out.local_optional
+            .extend(service.local_optional.iter().cloned());
+        out.extra_variables
+            .extend(service.extra_variables.iter().cloned());
+        out.types.extend(service.types.clone());
+        out.severity.extend(service.severity.clone());
+        out.section_aliases.extend(service.section_aliases.clone());
+        out.variable_aliases
+            .extend(service.variable_aliases.clone());
+        for excluded in &service.exclude {
+            out.exclude
+                .push(join_relative_path(prefix, excluded.trim()));
+        }
+        // Workspace discovery fields are handled by the workspace loader.
+        out.projects = Vec::new();
+        out.compose = Vec::new();
+        out
     }
 
     pub fn is_ignored(&self, rule: &str, variable: Option<&str>) -> bool {
@@ -294,6 +353,55 @@ mod tests {
         assert!(
             typo_table.is_err(),
             "misspelled type tables must be rejected"
+        );
+    }
+
+    #[test]
+    fn merges_service_config_over_workspace_base() {
+        let base: Config = toml::from_str(
+            r#"
+              required = ["SHARED"]
+              ignore = ["unused-example:ROOT_*"]
+              [types]
+              PORT = "int"
+              API_URL = "url"
+            "#,
+        )
+        .unwrap();
+        let service: Config = toml::from_str(
+            r#"
+              required = ["SERVICE_ONLY"]
+              ignore = ["missing-ci:DB_*"]
+              exclude = ["vendor"]
+              [types]
+              PORT = "port"
+              [severity]
+              missing-ci = "info"
+            "#,
+        )
+        .unwrap();
+        let merged = Config::merge_service(&base, &service, "services/api");
+        assert!(merged.required.contains(&"SHARED".into()));
+        assert!(merged.required.contains(&"SERVICE_ONLY".into()));
+        assert!(merged.is_ignored("missing-ci", Some("DB_URL")));
+        assert!(merged.is_ignored("unused-example", Some("ROOT_X")));
+        assert!(matches!(
+            merged.types.get("PORT").unwrap().to_value_type().unwrap(),
+            ValueType::Port
+        ));
+        assert!(merged.types.contains_key("API_URL"));
+        assert_eq!(
+            merged.severity_for("missing-ci", Severity::Warning),
+            Severity::Info
+        );
+        assert!(merged.exclude.contains(&"services/api/vendor".into()));
+        assert_eq!(
+            join_relative_path("services/api", "../infra/compose.yml"),
+            "services/infra/compose.yml"
+        );
+        assert_eq!(
+            join_relative_path("", "../infra/compose.yml"),
+            "../infra/compose.yml"
         );
     }
 

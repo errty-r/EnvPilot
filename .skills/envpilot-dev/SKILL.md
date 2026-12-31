@@ -175,8 +175,11 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   `copyFixture`, `tempDir`).
 - Core integration tests are split by domain in `crates/envpilot-core/tests/`
   (`env_analysis.rs`, `config_analysis.rs`, `ci_analysis.rs`, `language_analysis.rs`,
-  `csharp_analysis.rs`, `workspace_analysis.rs`, `code_analysis.rs`) with shared
-  `common/mod.rs` helpers (`write`, `rules_for`).
+  `csharp_analysis.rs`, `workspace_analysis.rs`, `workspace_config_analysis.rs`,
+  `code_analysis.rs`) with shared `common/mod.rs` helpers (`write`, `rules_for`).
+- Workspace config composition lives in `analysis/workspace.rs`: root config +
+  nested `<project>/envpilot.toml` configs, `Config::merge_service`, per-scope
+  inputs and `project`/`configSource` metadata on findings and variables.
 - Core analysis is split into `analysis/mod.rs` (`analyze_project` + occurrence
   building), `analysis/ctx.rs` (`Acc`/`Ctx`/helpers) and `analysis/rules/{mod,sources,
   security,env,ci}.rs`; `lib.rs` is just module declarations + re-exports.
