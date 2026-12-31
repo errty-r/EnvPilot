@@ -75,11 +75,25 @@ fn record_decl(
     acc.items.push((occ, raw));
 }
 
+/// Options for explicit config/project selection.
+#[derive(Debug, Clone, Default)]
+pub struct AnalyzeOptions {
+    /// Explicit project config file (TOML or JSON).
+    pub config_path: Option<std::path::PathBuf>,
+    /// Restrict the result to one workspace project directory.
+    pub project: Option<String>,
+}
+
 /// Analyzes a project rooted at `root` and returns a deterministic report.
 pub fn analyze_project(root: &Path) -> AnalysisResult {
+    analyze_project_with_options(root, &AnalyzeOptions::default())
+}
+
+/// Analyzes a project with explicit config/project options.
+pub fn analyze_project_with_options(root: &Path, options: &AnalyzeOptions) -> AnalysisResult {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let root_str = root.to_string_lossy().to_string();
-    let ws = load_workspace(&root);
+    let ws = load_workspace(&root, options.config_path.as_deref());
     let discovered = scanner::discover_config_sources(&root, &ws.root_config);
     let code_all = scanner::scan_code(&root, &ws.root_config.exclude);
     let appsettings_entries = scanner::discover_appsettings_entries(&root, &ws.root_config.exclude);
@@ -149,7 +163,58 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
     result.variables = variables;
     result.files = files;
     result.dynamic_access = dynamic_access;
+    if let Some(project) = &options.project {
+        filter_to_project(
+            &mut result,
+            project.trim().trim_matches('/').trim_start_matches("./"),
+        );
+    }
     result
+}
+
+fn filter_to_project(result: &mut AnalysisResult, project: &str) {
+    let is_project = |p: Option<&str>| p == Some(project);
+    result.findings.retain(|f| is_project(f.project.as_deref()));
+    let fix_ids: std::collections::BTreeSet<String> = result
+        .findings
+        .iter()
+        .filter_map(|f| f.fix_id.clone())
+        .collect();
+    result
+        .fixes
+        .retain(|fix| fix_ids.contains(&fix.id) || fix.file.starts_with(&format!("{project}/")));
+    result
+        .variables
+        .retain(|v| is_project(v.project.as_deref()));
+    let prefix = format!("{project}/");
+    result
+        .files
+        .retain(|f| f.path == project || f.path.starts_with(&prefix));
+    result
+        .dynamic_access
+        .retain(|d| d.file == project || d.file.starts_with(&prefix));
+    result.summary = Summary {
+        errors: result
+            .findings
+            .iter()
+            .filter(|f| f.severity == Severity::Error)
+            .count(),
+        warnings: result
+            .findings
+            .iter()
+            .filter(|f| f.severity == Severity::Warning)
+            .count(),
+        infos: result
+            .findings
+            .iter()
+            .filter(|f| f.severity == Severity::Info)
+            .count(),
+        variables: result.variables.len(),
+        files: result.files.len(),
+        reads: result.variables.iter().map(|v| v.reads.len()).sum(),
+        fixes: result.fixes.len(),
+        dynamic_access: result.dynamic_access.len(),
+    };
 }
 
 fn compare_findings(a: &Finding, b: &Finding) -> std::cmp::Ordering {

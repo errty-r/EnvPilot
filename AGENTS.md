@@ -209,6 +209,16 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   only missing keys with `--write`; `generate` previews missing `.env.example` keys
   (code/Compose/config `required`/`types`) and appends `KEY=` lines with `--write`;
   `doctor` reports structured project health checks and exits `1` on errors.
+- Workspace config composition (`analysis/workspace.rs`): the root config plus
+  nested `<project>/envpilot.toml`/`envpilot.json` files discovered by
+  `scanner::discover_project_configs` form scoped configs via
+  `Config::merge_service` (service maps override root, lists union, service
+  `exclude`/`compose` paths resolve relative to the service directory). Each scope
+  gets partitioned sources/code/appsettings/library vars, runs its own analysis,
+  and results are merged with `project`/`configSource` metadata on findings and
+  variables. `--workspace`, `--project` and `--config <file>` map to
+  `AnalyzeOptions { config_path, project }` over the engine `analyze` params
+  `config`/`project`; running from a service directory analyzes only that service.
 - Workspace discovery (`scanner::discover_config_sources(root, config)`) walks
   nested projects from the root (or only `projects = [...]` when configured), so a
   non-git workspace containing microservice repos still finds their `.env*`,

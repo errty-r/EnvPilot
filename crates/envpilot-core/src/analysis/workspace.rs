@@ -68,16 +68,32 @@ fn config_error(project: Option<&str>, file: &str, message: String) -> Finding {
 
 /// Loads the root config and every nested project config. Service configs are
 /// merged over the root config and scoped to their directory.
-pub(super) fn load_workspace(root: &Path) -> Workspace {
+pub(super) fn load_workspace(root: &Path, config_path: Option<&Path>) -> Workspace {
     let mut config_findings = Vec::new();
-    let root_config = match Config::load(root) {
-        Ok(loaded) => loaded.config,
-        Err(err) => {
-            config_findings.push(config_error(None, err.file, err.message));
-            Config::default()
+    let mut explicit_source = None;
+    let root_config = if let Some(path) = config_path {
+        let relative = path
+            .strip_prefix(root)
+            .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| path.to_string_lossy().replace('\\', "/"));
+        explicit_source = Some(relative.clone());
+        match Config::load_file(path) {
+            Ok(config) => config,
+            Err(message) => {
+                config_findings.push(config_error(None, &relative, message));
+                Config::default()
+            }
+        }
+    } else {
+        match Config::load(root) {
+            Ok(loaded) => loaded.config,
+            Err(err) => {
+                config_findings.push(config_error(None, err.file, err.message));
+                Config::default()
+            }
         }
     };
-    let root_source = config_source(root, "");
+    let root_source = explicit_source.or_else(|| config_source(root, ""));
     let root_compose: Vec<String> = root_config
         .compose
         .iter()

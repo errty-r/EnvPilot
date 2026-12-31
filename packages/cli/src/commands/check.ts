@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import type { Command } from "commander";
 import { formatResult } from "../format";
 import { exitCodeFor, parseFailOn, parseFormat, withAnalysis } from "../lib/analysis";
@@ -13,6 +14,9 @@ interface CheckOptions {
   base: string;
   baseline?: string;
   updateBaseline: boolean;
+  workspace?: string;
+  project?: string;
+  config?: string;
   color?: boolean;
 }
 
@@ -31,12 +35,23 @@ export function registerCheckCommand(program: Command): void {
     .option("--base <ref>", "git ref used by --changed-only", "HEAD")
     .option("--baseline <file>", "suppress findings recorded in a baseline JSON file")
     .option("--update-baseline", "write current findings to --baseline and exit", false)
+    .option("--workspace <path>", "workspace root to analyze")
+    .option("--project <name>", "only report findings for this workspace project")
+    .option("--config <file>", "explicit project config file (TOML or JSON)")
     .option("--no-color", "disable colored output")
     .action(async (path: string, options: CheckOptions) => {
       const format = parseFormat(options.format);
       const failOn = parseFailOn(options.failOn);
-      const root = resolve(path);
-      const result = await withAnalysis(root);
+      const configPath = options.config ? resolve(options.config) : undefined;
+      if (configPath && !existsSync(configPath)) {
+        fail(`config file does not exist: ${configPath}`);
+      }
+      const workspace = options.workspace ? resolve(options.workspace) : undefined;
+      const root = workspace ?? (configPath ? dirname(configPath) : resolve(path));
+      const result = await withAnalysis(root, {
+        ...(configPath ? { configPath } : {}),
+        ...(options.project ? { project: options.project } : {}),
+      });
       if (options.updateBaseline) {
         if (!options.baseline) fail("--update-baseline requires --baseline <file>");
         const target = resolve(options.baseline);

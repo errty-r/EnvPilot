@@ -105,6 +105,11 @@ export interface Summary {
   dynamicAccess: number;
 }
 
+export interface AnalyzeOptions {
+  configPath?: string;
+  project?: string;
+}
+
 export interface AnalysisResult {
   protocolVersion: number;
   engineVersion: string;

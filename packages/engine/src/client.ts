@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface, type Interface } from "node:readline";
 import type {
   AnalysisResult,
+  AnalyzeOptions,
   DoctorResult,
   EnvDiffResult,
   EnvSyncResult,
@@ -78,8 +79,12 @@ export class EngineClient {
     return this.request<InitializeResult>("initialize", {});
   }
 
-  analyze(root: string): Promise<AnalysisResult> {
-    return this.request<AnalysisResult>("analyze", { root });
+  analyze(root: string, options?: AnalyzeOptions): Promise<AnalysisResult> {
+    return this.request<AnalysisResult>("analyze", {
+      root,
+      ...(options?.configPath ? { config: options.configPath } : {}),
+      ...(options?.project ? { project: options.project } : {}),
+    });
   }
 
   applyFixes(root: string, ids: string[], backup = true): Promise<FixApplyResult> {
@@ -218,11 +223,11 @@ export class EngineClient {
 }
 
 /** One-shot analysis helper for the CLI: starts the engine, analyzes, closes it. */
-export async function analyzeOnce(root: string): Promise<AnalysisResult> {
+export async function analyzeOnce(root: string, options?: AnalyzeOptions): Promise<AnalysisResult> {
   const client = new EngineClient();
   try {
     await client.initialize();
-    return await client.analyze(root);
+    return await client.analyze(root, options);
   } finally {
     client.close();
   }

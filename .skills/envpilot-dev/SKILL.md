@@ -177,6 +177,11 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   (`env_analysis.rs`, `config_analysis.rs`, `ci_analysis.rs`, `language_analysis.rs`,
   `csharp_analysis.rs`, `workspace_analysis.rs`, `workspace_config_analysis.rs`,
   `code_analysis.rs`) with shared `common/mod.rs` helpers (`write`, `rules_for`).
+- Project configs are auto-discovered per service (`scanner::discover_project_configs`)
+  and merged with `Config::merge_service`; `analyze_project_with_options` supports
+  `AnalyzeOptions { config_path, project }` (engine `analyze` params `config`,
+  `project`; CLI `--workspace/--project/--config`). Findings/variables carry optional
+  `project` and `configSource` fields.
 - Workspace config composition lives in `analysis/workspace.rs`: root config +
   nested `<project>/envpilot.toml` configs, `Config::merge_service`, per-scope
   inputs and `project`/`configSource` metadata on findings and variables.

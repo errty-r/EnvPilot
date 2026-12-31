@@ -19,4 +19,4 @@ pub mod suppress;
 pub mod values;
 pub mod yaml;
 
-pub use analysis::analyze_project;
+pub use analysis::{AnalyzeOptions, analyze_project, analyze_project_with_options};

@@ -1,7 +1,6 @@
 //! EnvPilot engine: a native binary that analyzes a project and exposes the result
 //! either as one-shot JSON (`analyze`) or over an NDJSON JSON-RPC session (`serve`).
 
-use envpilot_core::analyze_project;
 use envpilot_core::doctor::run_doctor;
 use envpilot_core::envfiles::{diff_env_files, sync_env_files};
 use envpilot_core::fix::apply_fixes;
@@ -10,6 +9,7 @@ use envpilot_core::model::PROTOCOL_VERSION;
 use envpilot_core::rules::all_rules;
 use envpilot_core::suppress::add_ignore;
 use envpilot_core::yaml;
+use envpilot_core::{AnalyzeOptions, analyze_project, analyze_project_with_options};
 use notify::{RecursiveMode, Watcher};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -40,7 +40,17 @@ fn analyze_value(params: &Value) -> Result<Value, String> {
     if !root.is_dir() {
         return Err(format!("project root does not exist: {}", root.display()));
     }
-    let result = analyze_project(&root);
+    let options = AnalyzeOptions {
+        config_path: params
+            .get("config")
+            .and_then(|v| v.as_str())
+            .map(PathBuf::from),
+        project: params
+            .get("project")
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
+    };
+    let result = analyze_project_with_options(&root, &options);
     serde_json::to_value(result).map_err(|e| format!("cannot serialize result: {e}"))
 }
 

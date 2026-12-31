@@ -208,6 +208,28 @@ impl Config {
         })
     }
 
+    /// Loads an explicit config file (TOML unless the extension is `.json`).
+    pub fn load_file(path: &Path) -> Result<Config, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let is_json = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+        let cfg: Config = if is_json {
+            serde_json::from_str(&text).map_err(|e| format!("invalid JSON config: {e}"))?
+        } else {
+            toml::from_str(&text).map_err(|e| format!("invalid TOML config: {e}"))?
+        };
+        cfg.validate(if is_json {
+            CONFIG_FILE_JSON
+        } else {
+            CONFIG_FILE_TOML
+        })
+        .map_err(|e| e.message)?;
+        Ok(cfg)
+    }
+
     fn validate(&self, file: &'static str) -> Result<(), ConfigError> {
         for (name, spec) in &self.types {
             spec.to_value_type().map_err(|e| ConfigError {

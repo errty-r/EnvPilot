@@ -1,9 +1,77 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { copyFixture, fixture, run, tempDir } from "./helpers/cli";
 
 describe("envpilot CLI", () => {
+  test("check supports workspace, project and explicit config selection", async () => {
+    const temp = tempDir("envpilot-cli-workspace-");
+    mkdirSync(join(temp, "service-a"), { recursive: true });
+    mkdirSync(join(temp, "service-b"), { recursive: true });
+    writeFileSync(join(temp, "envpilot.toml"), 'projects = ["service-a", "service-b"]\n');
+    writeFileSync(join(temp, "service-a", "envpilot.toml"), '[types]\nPORT = "string"\n');
+    writeFileSync(join(temp, "service-a", ".env.example"), "PORT=3000\n");
+    writeFileSync(join(temp, "service-a", ".env.local"), "PORT=bad\n");
+    writeFileSync(join(temp, "service-b", "envpilot.toml"), '[types]\nPORT = "port"\n');
+    writeFileSync(join(temp, "service-b", ".env.example"), "PORT=3000\n");
+    writeFileSync(join(temp, "service-b", ".env.local"), "PORT=bad\n");
+
+    const onlyA = await run([
+      "check",
+      temp,
+      "--format",
+      "json",
+      "--fail-on",
+      "never",
+      "--project",
+      "service-a",
+    ]);
+    expect(onlyA.code).toBe(0);
+    const resultA = JSON.parse(onlyA.stdout);
+    expect(resultA.findings.filter((f: { rule: string }) => f.rule === "invalid-format")).toEqual(
+      [],
+    );
+    expect(resultA.variables.every((v: { project?: string }) => v.project === "service-a")).toBe(
+      true,
+    );
+
+    const onlyB = await run([
+      "check",
+      "--workspace",
+      temp,
+      "--format",
+      "json",
+      "--fail-on",
+      "never",
+      "--project",
+      "service-b",
+    ]);
+    const resultB = JSON.parse(onlyB.stdout);
+    const invalid = resultB.findings.filter((f: { rule: string }) => f.rule === "invalid-format");
+    expect(invalid.length).toBe(1);
+    expect(invalid[0]).toMatchObject({
+      variable: "PORT",
+      project: "service-b",
+      configSource: "service-b/envpilot.toml",
+    });
+
+    const explicit = await run([
+      "check",
+      "--config",
+      join(temp, "service-a", "envpilot.toml"),
+      "--format",
+      "json",
+      "--fail-on",
+      "never",
+    ]);
+    const resultExplicit = JSON.parse(explicit.stdout);
+    expect(resultExplicit.root).toBe(join(temp, "service-a"));
+    expect(
+      resultExplicit.findings.filter((f: { rule: string }) => f.rule === "invalid-format"),
+    ).toEqual([]);
+    expect(resultExplicit.findings.every((f: { project?: string }) => !f.project)).toBe(true);
+  });
+
   test("config schema prints a JSON Schema covering project config keys", async () => {
     const res = await run(["config", "schema"]);
     expect(res.code).toBe(0);

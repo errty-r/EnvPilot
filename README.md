@@ -178,7 +178,7 @@ envpilot agent instructions . --write  # add a managed block to AGENTS.md
 | Command | What it does |
 | --- | --- |
 | `envpilot [tui] [path]` | Open the TUI (default command in a TTY; prints help otherwise). |
-| `envpilot check [path]` | Analyze the project. Options: `-f, --format <pretty\|json\|github\|sarif>`, `--fail-on <error\|warning\|info\|never>`, `--changed-only`, `--base <ref>`, `--baseline <file>`, `--update-baseline`, `--no-color`. |
+| `envpilot check [path]` | Analyze the project. Options: `-f, --format <pretty\|json\|github\|sarif>`, `--fail-on <error\|warning\|info\|never>`, `--changed-only`, `--base <ref>`, `--baseline <file>`, `--update-baseline`, `--workspace <path>`, `--project <name>`, `--config <file>`, `--no-color`. |
 | `envpilot fix [path]` | Preview/apply automatic fixes: `--write`, `--safe`, `--json`, `--no-color`. |
 | `envpilot generate [path]` | Preview/add missing `.env.example` keys from code, Compose and config `required`/`types`: `--write`, `--json`, `--no-color`. New lines are `KEY=` (values are never copied). |
 | `envpilot doctor [path]` | Check engine, project config, git, `.env.example`, local env files and analysis: `--json`, `--no-color`. Exits `1` when a check reports an error. |
@@ -187,7 +187,7 @@ envpilot agent instructions . --write  # add a managed block to AGENTS.md
 | `envpilot rules` | List rules: `--category <category>`, `--json`, `--no-color`. |
 | `envpilot explain <rule>` | Show a rule's description, fix hint and config snippet: `--json`, `--no-color`. |
 | `envpilot ignore <rule[:VARIABLE]> [path]` | Add an entry to the project `ignore` list in `envpilot.toml` (comments and formatting preserved): `--json`, `--no-color`. |
-| `envpilot context [path]` | Print a compact project brief for coding agents (env files, findings, available fixes, next commands): `--json`. |
+| `envpilot context [path]` | Print a compact project brief for coding agents (env files, findings, available fixes, next commands): `--json`, `--workspace <path>`, `--project <name>`, `--config <file>`. |
 | `envpilot agent instructions [path]` | Print EnvPilot usage instructions for coding agents, or add/update the managed block in `AGENTS.md` with `--write`. |
 | `envpilot mcp [path]` | Run the Model Context Protocol server over stdio for coding agents (`envpilot_analyze`, `envpilot_doctor`, `envpilot_rules`, `envpilot_explain`, `envpilot_diff`, `envpilot_generate`, `envpilot_sync`, `envpilot_fix`, `envpilot_ignore`). Writes are previews unless `write: true` is passed explicitly. |
 | `envpilot init [path]` | Create `envpilot.toml` (`--json` for legacy `envpilot.json`); `--hook [--force]` installs `.git/hooks/pre-commit`. |
@@ -332,9 +332,43 @@ repository: config discovery walks nested services (skipping `exclude` prefixes)
 finds their `.env*`, Compose, Dockerfile and CI files, and `--changed-only` unions
 changes from nested git repositories. Set `projects = [...]` in the root
 `envpilot.toml` to limit discovery to listed project directories, and `compose =
-[...]` to include Compose files from a sibling repository (for example
-`../infrastructure/docker-compose.yml`). Fixes resolve the nearest nested
-`.env.example` / local env file instead of always targeting the root.
+[...]` to include Compose files from a sibling repository (paths stay root-relative;
+fixes target the nearest nested example/local env file).
+
+A workspace root can compose per-service configs automatically:
+
+```toml
+# envpilot.toml (workspace root)
+projects = ["gateway/identity", "management"]
+```
+
+```toml
+# management/envpilot.toml
+ignore = ["missing-ci:DB_*"]
+required = ["DATABASE_URL"]
+[types]
+PORT = "port"
+```
+
+`envpilot check .` from the workspace root loads every discovered service
+`envpilot.toml`/`envpilot.json` and applies its `types`, aliases, `ignore`,
+`required`, `local_optional`, `ci_required`, `severity`, `extra_variables` and
+`exclude` only to files inside that service directory; root settings remain
+workspace-wide defaults. Service `compose`/`exclude` paths are resolved relative to
+the service directory. Findings and variable reports carry `project` and
+`configSource` fields so it is clear which project/config produced them.
+
+Select a scope explicitly:
+
+```sh
+envpilot check --workspace . --project management
+envpilot check --config management/envpilot.toml
+```
+
+Running inside a service (`cd management && envpilot check .`) uses only that
+service's config. `--project` restricts findings/files/variables to one project;
+`--config` uses the given config file as the project root config (root defaults to
+its directory unless `--workspace` is also passed).
 
 ### ASP.NET Core and C# configuration
 

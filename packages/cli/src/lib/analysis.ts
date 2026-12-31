@@ -3,14 +3,18 @@ import {
   analyzeOnce,
   severityRank,
   type AnalysisResult,
+  type AnalyzeOptions,
   type Severity,
 } from "@envpilot/engine";
 import type { OutputFormat } from "../format";
 import { fail } from "./terminal";
 
-export async function withAnalysis(root: string): Promise<AnalysisResult> {
+export async function withAnalysis(
+  root: string,
+  options?: AnalyzeOptions,
+): Promise<AnalysisResult> {
   try {
-    return await analyzeOnce(root);
+    return await analyzeOnce(root, options);
   } catch (error) {
     if (error instanceof EngineError) fail(error.message);
     fail(error instanceof Error ? error.message : String(error));
