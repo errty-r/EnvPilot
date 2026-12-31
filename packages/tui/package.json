@@ -1,6 +1,6 @@
 {
   "name": "@envpilot/tui",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "bin": {
     "envpilot-tui": "./src/index.tsx"
   },

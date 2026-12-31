@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AnalysisResult, EngineClient, RuleInfo } from "@envpilot/engine";
+import type { AnalysisResult, AnalyzeOptions, EngineClient, RuleInfo } from "@envpilot/engine";
 
-export function useEngine(client: EngineClient, root: string) {
+export function useEngine(client: EngineClient, root: string, options?: AnalyzeOptions) {
+  const configPath = options?.configPath;
+  const project = options?.project;
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [watching, setWatching] = useState(false);
@@ -24,11 +26,18 @@ export function useEngine(client: EngineClient, root: string) {
         } catch {
           // Older engines without rules.list still work; rule help falls back.
         }
-        const initial = await client.analyze(root);
+        const analyzeOptions: AnalyzeOptions = {
+          ...(configPath ? { configPath } : {}),
+          ...(project ? { project } : {}),
+        };
+        const initial = await client.analyze(root, analyzeOptions);
         if (cancelled) return;
         setResult(initial);
-        await client.startWatch(root);
-        if (!cancelled) setWatching(true);
+        const customScope = Boolean(project || configPath);
+        if (!customScope) {
+          await client.startWatch(root);
+          if (!cancelled) setWatching(true);
+        }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       }
@@ -38,7 +47,7 @@ export function useEngine(client: EngineClient, root: string) {
       off();
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [client, root, attempt]);
+  }, [client, root, configPath, project, attempt]);
 
   const retry = useCallback(() => {
     setError(null);

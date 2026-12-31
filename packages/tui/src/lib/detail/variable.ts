@@ -12,6 +12,9 @@ export function buildVariableDetail(
 ): Seg[][] {
   const out: Seg[][] = [];
   out.push([{ text: variable.name, color: colors.cyan }]);
+  if (variable.project) {
+    out.push(field("Project", variable.project, colors.cyan, colors));
+  }
   out.push(field("Type", formatValueType(variable.valueType), colors.text, colors));
   if (variable.typeSource) {
     out.push(field("Source", variable.typeSource, colors.dim, colors));
@@ -25,6 +28,8 @@ export function buildVariableDetail(
     ["local", p.local],
     ["CI", p.ci],
     ["compose", p.compose],
+    ["docker", Boolean(p.dockerfile)],
+    ["k8s", Boolean(p.kubernetes)],
     ["code", p.code],
   ];
   const presenceLine: Seg[] = [{ text: "  ", color: colors.dim }];
@@ -75,7 +80,10 @@ export function buildVariableDetail(
     out.push([{ text: `  … ${variable.reads.length - maxReads} more`, color: colors.faint }]);
   }
 
-  const related = findings.filter((f) => f.variable === variable.name);
+  const related = findings.filter(
+    (f) =>
+      f.variable === variable.name && (f.project ?? undefined) === (variable.project ?? undefined),
+  );
   if (related.length > 0) {
     out.push(blankLine());
     out.push(sectionTitle(`Findings (${related.length})`, width, colors.border));

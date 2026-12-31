@@ -17,6 +17,9 @@ export interface CommandActions {
   openDoctor: () => void;
   previewGenerate: () => void;
   openGenerateDialog: () => void;
+  previewSync: () => void;
+  openSyncDialog: () => void;
+  showDiff: () => void;
   ignoreSelected: () => void;
   openInEditor: () => void;
   quit: () => void;
@@ -135,6 +138,27 @@ export function buildCommands(actions: CommandActions): AppCommand[] {
       keys: "",
       keywords: "generate example env keys write missing",
       run: () => actions.openGenerateDialog(),
+    },
+    {
+      id: "preview-sync",
+      label: "Preview sync to .env.local",
+      keys: "",
+      keywords: "sync env local preview missing keys",
+      run: () => actions.previewSync(),
+    },
+    {
+      id: "sync",
+      label: "Sync missing keys to .env.local",
+      keys: "",
+      keywords: "sync env local append write missing keys",
+      run: () => actions.openSyncDialog(),
+    },
+    {
+      id: "diff",
+      label: "Show env file diff",
+      keys: "",
+      keywords: "diff compare example local env changes",
+      run: () => actions.showDiff(),
     },
     {
       id: "ignore",

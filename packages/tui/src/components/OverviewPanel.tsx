@@ -182,11 +182,23 @@ export function OverviewPanel(props: {
                   Boolean((p as { dockerfile?: boolean }).dockerfile),
                 ];
                 return (
-                  <box key={`${variable.name}:${index}`} height={1} backgroundColor={rowBg(isSel)}>
+                  <box
+                    key={`${variable.project ?? ""}:${variable.name}:${index}`}
+                    height={1}
+                    backgroundColor={rowBg(isSel)}
+                  >
                     <text wrapMode="none" truncate fg={C.text}>
                       <span fg={isSel ? C.cyan : C.faint}>{marker(isSel)}</span>
                       <span fg={C.text}>
-                        {padEnd(truncate(variable.name, varNameWidth - 1), varNameWidth)}{" "}
+                        {padEnd(
+                          truncate(
+                            variable.project
+                              ? `${variable.name} (${variable.project})`
+                              : variable.name,
+                            varNameWidth - 1,
+                          ),
+                          varNameWidth,
+                        )}{" "}
                       </span>
                       {flags.map((present, fi) => (
                         <span key={fi} fg={present ? C.green : C.faint}>

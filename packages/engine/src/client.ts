@@ -87,8 +87,19 @@ export class EngineClient {
     });
   }
 
-  applyFixes(root: string, ids: string[], backup = true): Promise<FixApplyResult> {
-    return this.request<FixApplyResult>("fix.apply", { root, ids, backup });
+  applyFixes(
+    root: string,
+    ids: string[],
+    backup = true,
+    options?: AnalyzeOptions,
+  ): Promise<FixApplyResult> {
+    return this.request<FixApplyResult>("fix.apply", {
+      root,
+      ids,
+      backup,
+      ...(options?.configPath ? { config: options.configPath } : {}),
+      ...(options?.project ? { project: options.project } : {}),
+    });
   }
 
   /** Rule catalog with descriptions, used by rule help and `envpilot explain`. */
@@ -244,11 +255,12 @@ export async function applyFixesOnce(
   root: string,
   ids: string[],
   backup = true,
+  options?: AnalyzeOptions,
 ): Promise<FixApplyResult> {
   const client = new EngineClient();
   try {
     await client.initialize();
-    return await client.applyFixes(root, ids, backup);
+    return await client.applyFixes(root, ids, backup, options);
   } finally {
     client.close();
   }

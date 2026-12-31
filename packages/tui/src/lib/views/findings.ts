@@ -14,7 +14,10 @@ export function filterFindings(findings: Finding[], filter: FindingFilter): Find
     if (filter.severity !== "all" && f.severity !== filter.severity) return false;
     if (filter.file !== null && f.file !== filter.file) return false;
     if (filter.rule !== null && f.rule !== filter.rule) return false;
-    return matchesQuery([f.variable, f.rule, f.file, f.message], filter.search);
+    return matchesQuery(
+      [f.variable, f.rule, f.file, f.message, f.project, f.configSource, f.confidence],
+      filter.search,
+    );
   });
 }
 

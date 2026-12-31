@@ -111,7 +111,7 @@ describe("EnvPilot TUI shell", () => {
     setup.mockInput.pressKey("3");
     const coverage = await waitForText(setup, "▸ 3: [Source coverage]");
     expect(coverage).toContain("Sort: —");
-    expect(coverage).toContain("Visible: 6");
+    expect(coverage).toContain("Visible: 7");
     // Coverage is informational: arrows/sort keys do not move off it or crash.
     setup.mockInput.pressArrow("down");
     setup.mockInput.pressKey("o");
@@ -140,7 +140,7 @@ describe("EnvPilot TUI shell", () => {
     await waitForText(setup, "▸ 2: [Files]");
     setup.mockInput.pressTab();
     const coverageTab = await waitForText(setup, "▸ 3: [Source coverage]");
-    expect(coverageTab).toContain("Visible: 6");
+    expect(coverageTab).toContain("Visible: 7");
     setup.mockInput.pressTab();
     await waitForText(setup, "▸ 4: [Findings]");
     setup.mockInput.pressTab();

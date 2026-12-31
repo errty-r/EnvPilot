@@ -22,11 +22,11 @@ import { useEngine } from "../hooks/use-engine";
 import { useAppKeyboard } from "../hooks/use-keyboard";
 import { useNotice } from "../hooks/use-notice";
 
-export function App({ root, client, initialUi, configPath, warnings, onQuit }: AppProps) {
+export function App({ root, options, client, initialUi, configPath, warnings, onQuit }: AppProps) {
   const renderer = useRenderer();
   const { width, height } = useTerminalDimensions();
 
-  const engine = useEngine(client, root);
+  const engine = useEngine(client, root, options);
   const appearance = useAppearance(initialUi, renderer);
   const notice = useNotice(warnings);
   const dashboard = useDashboard({
@@ -37,6 +37,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   });
   const actions = useAppActions({
     root,
+    options,
     client,
     renderer,
     width,
@@ -82,7 +83,7 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
   }
 
   const result = engine.result;
-  const { overlay, paletteCommands, fixLines, generateLines } = actions;
+  const { overlay, paletteCommands, fixLines, generateLines, syncLines } = actions;
   const mainHeight = Math.max(1, height - 4);
   const hints: KeyHint[] = footerHints(overlay, dashboard.searchOpen);
   const status =
@@ -182,6 +183,17 @@ export function App({ root, client, initialUi, configPath, warnings, onQuit }: A
                 : `Generate · ${overlay.targets.length} files`
             }
             lines={generateLines ?? []}
+          />
+        </box>
+      ) : overlay?.kind === "sync" ? (
+        <box flexDirection="row" height={mainHeight} backgroundColor={fill(C.bg)}>
+          <DetailsPanel
+            colors={C}
+            fill={fill}
+            border={borderMode}
+            height={mainHeight}
+            title={`Sync · ${overlay.target}`}
+            lines={syncLines ?? []}
           />
         </box>
       ) : overlay?.kind === "details" ? (

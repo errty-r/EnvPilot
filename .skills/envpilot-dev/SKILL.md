@@ -228,6 +228,11 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   test-only files are excluded from `required_ci_vars`; runner/test-runner managed
   variables are skipped; `ci_required` and `ignore = ["missing-ci:VAR"]` control
   exceptions.
+- TUI tests live in `packages/tui/test/` (`app-shell`, `app-dashboard`,
+  `app-overlays`, `app-actions`, `views`, `workspace`, `args`, `text`) with the
+  shared fake-engine/`testRender` harness in `helpers/app-harness.tsx`; TUI
+  workspace/project/config options flow through `packages/tui/src/lib/args.ts` and
+  `use-engine`/`use-actions`, with sync/diff details rendered from `lib/detail/envfiles.ts`.
 - `fixtures/basic/.env.local` is intentionally committed (negated in root
   `.gitignore`) and is used by both Rust and TS tests. Do not mutate fixtures in
   tests — copy them to a temp directory first.

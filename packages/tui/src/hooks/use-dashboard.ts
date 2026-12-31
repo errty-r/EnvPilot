@@ -70,7 +70,12 @@ export function useDashboard({ result, catalog, clearNotice, setInfo }: Dashboar
       ).length,
       variables: variablesAll.filter((variable) =>
         matchesQuery(
-          [variable.name, formatValueType(variable.valueType), variable.typeSource],
+          [
+            variable.name,
+            variable.project,
+            formatValueType(variable.valueType),
+            variable.typeSource,
+          ],
           effectiveSearch,
         ),
       ).length,

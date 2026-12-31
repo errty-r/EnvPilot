@@ -56,6 +56,7 @@ export function useAppKeyboard({
     openPrimaryAction,
     applyFixDialog,
     applyGenerateDialog,
+    applySyncDialog,
     openBulkApply,
     applyBulk,
     toggleSelectFix,
@@ -90,6 +91,11 @@ export function useAppKeyboard({
       }
       if (overlay.kind === "generate") {
         if (name === "y" && !overlay.busy) void applyGenerateDialog();
+        else if ((name === "n" || name === "escape") && !overlay.busy) setOverlay(null);
+        return;
+      }
+      if (overlay.kind === "sync") {
+        if (name === "y" && !overlay.busy) void applySyncDialog();
         else if ((name === "n" || name === "escape") && !overlay.busy) setOverlay(null);
         return;
       }

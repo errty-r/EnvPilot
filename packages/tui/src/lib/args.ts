@@ -7,6 +7,9 @@ export interface ParsedTuiArgs {
   background?: boolean;
   border?: BorderStyle;
   config?: string;
+  workspace?: string;
+  project?: string;
+  projectConfig?: string;
 }
 
 export const TUI_USAGE = `Usage: envpilot-tui [project] [options]
@@ -16,10 +19,13 @@ Options:
   --no-background     do not paint any background (transparent terminal)
   --background        force background painting on
   --border <style>    panel borders: "rounded" or "straight"
-  --config <path>     use a specific config file instead of ~/.config/envpilot/config.toml
+  --config <path>     use a specific user config instead of ~/.config/envpilot/config.toml
+  --workspace <path>  workspace root to analyze
+  --project <name>    restrict analysis to one workspace project
+  --project-config <file>  explicit project config file (TOML or JSON)
   -h, --help          show this help
 
-Keys inside the TUI: ↑↓/jk move, Tab switch view, f filter, Enter fix, y/n confirm,
+Keys inside the TUI: ↑↓/jk move, Tab focus next pane, f filter, Enter fix, y/n confirm,
 t next theme, b toggle background, s toggle border style, ? help, r refresh, q quit.`;
 
 class ArgError extends Error {}
@@ -96,6 +102,29 @@ export function parseTuiArgs(argv: string[], cwd: string = process.cwd()): Parse
       const { value, next } = valueFor(argv, i, "--config", inline);
       i = next;
       result.config = value;
+      continue;
+    }
+    if (arg === "--workspace" || arg.startsWith("--workspace=")) {
+      const inline = arg.startsWith("--workspace=") ? arg.slice("--workspace=".length) : undefined;
+      const { value, next } = valueFor(argv, i, "--workspace", inline);
+      i = next;
+      result.workspace = value;
+      continue;
+    }
+    if (arg === "--project" || arg.startsWith("--project=")) {
+      const inline = arg.startsWith("--project=") ? arg.slice("--project=".length) : undefined;
+      const { value, next } = valueFor(argv, i, "--project", inline);
+      i = next;
+      result.project = value;
+      continue;
+    }
+    if (arg === "--project-config" || arg.startsWith("--project-config=")) {
+      const inline = arg.startsWith("--project-config=")
+        ? arg.slice("--project-config=".length)
+        : undefined;
+      const { value, next } = valueFor(argv, i, "--project-config", inline);
+      i = next;
+      result.projectConfig = value;
       continue;
     }
     if (arg.startsWith("-")) {

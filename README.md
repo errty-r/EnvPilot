@@ -191,7 +191,7 @@ envpilot agent instructions . --write  # add a managed block to AGENTS.md
 | `envpilot agent instructions [path]` | Print EnvPilot usage instructions for coding agents, or add/update the managed block in `AGENTS.md` with `--write`. |
 | `envpilot mcp [path]` | Run the Model Context Protocol server over stdio for coding agents (`envpilot_analyze`, `envpilot_doctor`, `envpilot_rules`, `envpilot_explain`, `envpilot_diff`, `envpilot_config_inspect`, `envpilot_config_validate`, `envpilot_check`, `envpilot_generate`, `envpilot_sync`, `envpilot_fix`, `envpilot_ignore`). Writes are previews unless `write: true` is passed explicitly; `envpilot_ignore` accepts `project`. |
 | `envpilot init [path]` | Create `envpilot.toml` (`--json` for legacy `envpilot.json`); `--hook [--force]` installs `.git/hooks/pre-commit`. |
-| `envpilot tui [path]` | Open the TUI with `--theme <name>`, `--no-background`, `--border <rounded\|straight>`, `--config <path>`. |
+| `envpilot tui [path]` | Open the TUI with `--theme <name>`, `--no-background`, `--border <rounded\|straight>`, `--config <path>` (user UI config), `--workspace <path>`, `--project <name>`, `--project-config <file>`. |
 | `envpilot config path\|init\|show\|validate` | Inspect/create/validate user config or project config. `config schema` prints the JSON Schema for `envpilot.toml`. |
 | `envpilot themes` | List available TUI themes (`--json`). |
 | `envpilot completions <bash\|zsh\|fish>` | Print a shell completion script. |
@@ -440,13 +440,19 @@ variables:
 | `Space` / `a` | Select a finding's fix / apply selected or all safe fixes. |
 | `i` | Ignore the selected finding (`rule:VAR`) or rule. |
 | `e` | Open the selected file and line in `$EDITOR`. |
-| `:` or `Ctrl+P` | Command palette (rule help, project doctor, `.env.example` generate preview/write). |
+| `:` or `Ctrl+P` | Command palette (rule help, project doctor, `.env.example` generate preview/write, env diff, sync preview/confirmation). |
 | `?` or `F1` | Keyboard shortcuts. |
 | `t` / `b` / `s` | Next theme / toggle background / toggle border style. |
 | `r` | Refresh analysis. |
 | `q` | Quit. |
 
 Minimum supported grid: **64 × 24**. Below that, a polite resize screen is shown.
+
+The TUI accepts `--workspace <path>`, `--project <name>` and `--project-config <file>`
+(the user UI config stays `--config <path>`). Finding details show `project`,
+`configSource` and non-confirmed `confidence`; variable rows/details keep
+same-named variables from different services separate (project-qualified).
+Ignoring a finding from a workspace service writes to that service's config.
 
 ---
 

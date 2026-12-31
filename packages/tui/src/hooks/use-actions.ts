@@ -5,6 +5,7 @@ import type { CliRenderer } from "@opentui/core";
 import { SYSTEM_THEME_ID, nextThemeId, resolveThemeSafe } from "@envpilot/config";
 import type {
   AnalysisResult,
+  AnalyzeOptions,
   EngineClient,
   EnvGenerateTarget,
   Finding,
@@ -15,10 +16,12 @@ import type { Notice } from "../components";
 import { buildCommands } from "../app/commands";
 import type { AppCommand, Overlay } from "../app/types";
 import {
+  buildDiffDetail,
   buildDoctorDetail,
   buildFindingDetail,
   buildGenerateDetail,
   buildRuleHelpDetail,
+  buildSyncDetail,
   buildVariableDetail,
   type GenerateTargetInfo,
   type Seg,
@@ -33,6 +36,7 @@ import type { NoticeState } from "./use-notice";
 
 export interface ActionsDeps {
   root: string;
+  options?: AnalyzeOptions;
   client: EngineClient;
   renderer: CliRenderer;
   width: number;
@@ -64,6 +68,7 @@ function generateTitle(targets: GenerateTargetInfo[]): string {
 
 export function useAppActions({
   root,
+  options,
   client,
   renderer,
   width,
@@ -125,7 +130,7 @@ export function useAppActions({
   const refresh = async () => {
     setNotice({ text: "Refreshing…", tone: "info" });
     try {
-      const fresh = await client.analyze(root);
+      const fresh = await client.analyze(root, options);
       setResult(fresh);
       setNotice({ text: "Updated", tone: "success" });
     } catch (err) {
@@ -164,7 +169,7 @@ export function useAppActions({
       setNotice(null);
       setOverlay({
         kind: "details",
-        title: `Variable · ${currentVariable.name}`,
+        title: `Variable · ${currentVariable.name}${currentVariable.project ? ` (${currentVariable.project})` : ""}`,
         lines: buildVariableDetail(currentVariable, findings, Math.max(24, width - 4), C),
       });
       return;
@@ -191,7 +196,7 @@ export function useAppActions({
     const current = overlay;
     setOverlay({ ...current, busy: true, error: undefined });
     try {
-      const response = await client.applyFixes(root, [current.fixId], true);
+      const response = await client.applyFixes(root, [current.fixId], true, options);
       setResult(response.result);
       setOverlay(null);
       const outcome = response.outcome;
@@ -234,7 +239,7 @@ export function useAppActions({
     const current = overlay;
     setOverlay({ ...current, busy: true, error: undefined });
     try {
-      const response = await client.applyFixes(root, current.ids, true);
+      const response = await client.applyFixes(root, current.ids, true, options);
       setResult(response.result);
       setSelectedFixes(new Set());
       setOverlay(null);
@@ -276,9 +281,11 @@ export function useAppActions({
   const ignoreSelected = async () => {
     let rule: string | undefined;
     let variable: string | undefined;
+    let project: string | undefined;
     if (activePane === "findings" && currentFinding) {
       rule = currentFinding.rule;
       variable = currentFinding.variable;
+      project = currentFinding.project;
     } else if (activePane === "rules" && currentRule) {
       rule = currentRule.id;
     }
@@ -288,7 +295,7 @@ export function useAppActions({
     }
     setInfo("Updating ignore list…");
     try {
-      const outcome = await client.ignoreRule(root, rule, variable);
+      const outcome = await client.ignoreRule(root, rule, variable, project);
       setResult(outcome.result);
       setGood(
         outcome.added
@@ -410,6 +417,100 @@ export function useAppActions({
     }
   };
 
+  const envPaths = () => ({
+    example: resolvePath(root, ".env.example"),
+    local: resolvePath(root, ".env.local"),
+  });
+
+  const previewSync = async () => {
+    setNotice({ text: "Checking sync…", tone: "info" });
+    try {
+      const { example, local } = envPaths();
+      const response = await client.syncEnv(example, local, false);
+      if (response.keys.length === 0) {
+        setGood("Already in sync");
+        return;
+      }
+      setNotice(null);
+      setOverlay({
+        kind: "details",
+        title: "Sync preview · .env.local",
+        lines: buildSyncDetail(
+          ".env.example",
+          ".env.local",
+          response.keys,
+          Math.max(24, width - 4),
+          C,
+          "preview",
+        ),
+      });
+    } catch (err) {
+      setBad(`Sync failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const openSyncDialog = async () => {
+    setNotice({ text: "Checking sync…", tone: "info" });
+    if (!result) return;
+    try {
+      const { example, local } = envPaths();
+      const response = await client.syncEnv(example, local, false);
+      if (response.keys.length === 0) {
+        setGood("Already in sync");
+        return;
+      }
+      setNotice(null);
+      setOverlay({
+        kind: "sync",
+        source: ".env.example",
+        target: ".env.local",
+        keys: response.keys,
+        busy: false,
+        base: result,
+      });
+    } catch (err) {
+      setBad(`Sync failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const applySyncDialog = async () => {
+    if (overlay?.kind !== "sync" || overlay.busy) return;
+    const current = overlay;
+    setOverlay({ ...current, busy: true, error: undefined });
+    try {
+      const { example, local } = envPaths();
+      const response = await client.syncEnv(example, local, true);
+      const fresh = await client.analyze(root, options);
+      setResult(fresh);
+      setOverlay(null);
+      setGood(
+        `Synced ${pluralize(response.keys.length, "key")} to ${current.target}${response.backupDir ? " · backup created" : ""}`,
+      );
+    } catch (err) {
+      setOverlay({
+        ...current,
+        busy: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  const showDiff = async () => {
+    setNotice({ text: "Comparing env files…", tone: "info" });
+    try {
+      const { example, local } = envPaths();
+      const response = await client.diffEnv(example, local);
+      setNotice(null);
+      setOverlay({
+        kind: "details",
+        title: "Env diff · .env.example ↔ .env.local",
+        lines: buildDiffDetail(response, Math.max(24, width - 4), C),
+      });
+    } catch (err) {
+      setBad(`Diff failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   const applyGenerateDialog = async () => {
     if (overlay?.kind !== "generate" || overlay.busy) return;
     const current = overlay;
@@ -511,6 +612,13 @@ export function useAppActions({
         text: "Files changed — review the .env.example additions again",
         tone: "warning",
       });
+    } else if (overlay.kind === "sync" && overlay.base !== result) {
+      // oxlint-disable-next-line react/set-state-in-effect
+      setOverlay(null);
+      setNotice({
+        text: "Files changed — review the sync additions again",
+        tone: "warning",
+      });
     }
   }, [overlay, result, setNotice]);
 
@@ -549,6 +657,18 @@ export function useAppActions({
         openGenerateDialog: () => {
           setOverlay(null);
           void openGenerateDialog();
+        },
+        previewSync: () => {
+          setOverlay(null);
+          void previewSync();
+        },
+        openSyncDialog: () => {
+          setOverlay(null);
+          void openSyncDialog();
+        },
+        showDiff: () => {
+          setOverlay(null);
+          void showDiff();
         },
         ignoreSelected: () => {
           setOverlay(null);
@@ -619,11 +739,35 @@ export function useAppActions({
         ]
       : null;
 
+  const syncLines: Seg[][] | null =
+    overlay?.kind === "sync"
+      ? [
+          ...buildSyncDetail(
+            overlay.source,
+            overlay.target,
+            overlay.keys,
+            Math.max(24, width - 4),
+            C,
+            "confirm",
+          ),
+          [],
+          overlay.busy
+            ? [{ text: "Syncing…", color: C.yellow }]
+            : [
+                { text: "[y]", color: C.green },
+                { text: " Sync   ", color: C.text },
+                { text: "[n]", color: C.red },
+                { text: " Cancel", color: C.text },
+              ],
+        ]
+      : null;
+
   return {
     overlay,
     setOverlay,
     fixLines,
     generateLines,
+    syncLines,
     commands,
     paletteCommands,
     toggleBackground,
@@ -633,6 +777,7 @@ export function useAppActions({
     openPrimaryAction,
     applyFixDialog,
     applyGenerateDialog,
+    applySyncDialog,
     openBulkApply,
     applyBulk,
     toggleSelectFix,

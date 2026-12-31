@@ -2,9 +2,17 @@ import type { KeyHint, Notice } from "../components";
 import type { Overlay } from "./types";
 
 export function footerHints(overlay: Overlay | null, searchOpen: boolean): KeyHint[] {
-  if (overlay?.kind === "fix" || overlay?.kind === "bulk" || overlay?.kind === "generate") {
+  if (
+    overlay?.kind === "fix" ||
+    overlay?.kind === "bulk" ||
+    overlay?.kind === "generate" ||
+    overlay?.kind === "sync"
+  ) {
     return [
-      { key: "y", label: overlay.kind === "generate" ? "add" : "apply" },
+      {
+        key: "y",
+        label: overlay.kind === "generate" ? "add" : overlay.kind === "sync" ? "sync" : "apply",
+      },
       { key: "n / Esc", label: "cancel" },
     ];
   }
@@ -46,7 +54,12 @@ export function footerHints(overlay: Overlay | null, searchOpen: boolean): KeyHi
 }
 
 export function topNoticeFor(overlay: Overlay | null, notice: Notice | null): Notice | null {
-  if (overlay?.kind === "fix" || overlay?.kind === "bulk" || overlay?.kind === "generate") {
+  if (
+    overlay?.kind === "fix" ||
+    overlay?.kind === "bulk" ||
+    overlay?.kind === "generate" ||
+    overlay?.kind === "sync"
+  ) {
     return overlay.error ? { text: `error: ${overlay.error}`, tone: "error" } : null;
   }
   return overlay ? null : notice;

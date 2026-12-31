@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { createCliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
 import { applyUiOverrides, loadAppConfig } from "@envpilot/config";
@@ -32,7 +32,16 @@ const ui = applyUiOverrides(loaded.config.ui, {
   background: args.background,
   border: args.border,
 });
-const root = resolve(args.root);
+const projectConfig = args.projectConfig ? resolve(args.projectConfig) : undefined;
+const root = args.workspace
+  ? resolve(args.workspace)
+  : projectConfig
+    ? dirname(projectConfig)
+    : resolve(args.root);
+const analyzeOptions = {
+  ...(projectConfig ? { configPath: projectConfig } : {}),
+  ...(args.project ? { project: args.project } : {}),
+};
 
 let client: EngineClient;
 try {
@@ -73,6 +82,7 @@ process.on("SIGTERM", () => quit(143));
 reactRoot.render(
   <App
     root={root}
+    options={analyzeOptions}
     client={client}
     initialUi={ui}
     configPath={loaded.path}

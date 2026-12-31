@@ -9,6 +9,9 @@ export interface TuiLaunchOptions {
   background?: boolean;
   border?: BorderStyle;
   config?: string;
+  workspace?: string;
+  project?: string;
+  projectConfig?: string;
 }
 
 export function resolveTuiLaunch(
@@ -21,6 +24,9 @@ export function resolveTuiLaunch(
   if (options.background === false) extra.push("--no-background");
   if (options.border) extra.push("--border", options.border);
   if (options.config) extra.push("--config", options.config);
+  if (options.workspace) extra.push("--workspace", options.workspace);
+  if (options.project) extra.push("--project", options.project);
+  if (options.projectConfig) extra.push("--project-config", options.projectConfig);
 
   const override = process.env.ENVPILOT_TUI_BIN;
   if (override && existsSync(override)) {

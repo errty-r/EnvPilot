@@ -40,7 +40,13 @@ fn analyze_value(params: &Value) -> Result<Value, String> {
     if !root.is_dir() {
         return Err(format!("project root does not exist: {}", root.display()));
     }
-    let options = AnalyzeOptions {
+    let options = analyze_options(params);
+    let result = analyze_project_with_options(&root, &options);
+    serde_json::to_value(result).map_err(|e| format!("cannot serialize result: {e}"))
+}
+
+fn analyze_options(params: &Value) -> AnalyzeOptions {
+    AnalyzeOptions {
         config_path: params
             .get("config")
             .and_then(|v| v.as_str())
@@ -49,9 +55,7 @@ fn analyze_value(params: &Value) -> Result<Value, String> {
             .get("project")
             .and_then(|v| v.as_str())
             .map(str::to_string),
-    };
-    let result = analyze_project_with_options(&root, &options);
-    serde_json::to_value(result).map_err(|e| format!("cannot serialize result: {e}"))
+    }
 }
 
 struct WatchHandle {
@@ -159,9 +163,10 @@ impl Server {
                     .get("backup")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(true);
-                let fresh = analyze_project(&root);
+                let options = analyze_options(params);
+                let fresh = analyze_project_with_options(&root, &options);
                 let outcome = apply_fixes(&root, &fresh, &ids, backup);
-                let result = analyze_project(&root);
+                let result = analyze_project_with_options(&root, &options);
                 let outcome_value =
                     serde_json::to_value(outcome).map_err(|e| (-32000, e.to_string()))?;
                 let result_value =

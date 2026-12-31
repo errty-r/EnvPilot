@@ -1,5 +1,5 @@
 import type { UiConfig } from "@envpilot/config";
-import type { AnalysisResult, EngineClient, Severity } from "@envpilot/engine";
+import type { AnalysisResult, AnalyzeOptions, EngineClient, Severity } from "@envpilot/engine";
 import type { PaletteItem } from "../components";
 import type { Seg } from "../lib/detail";
 import { defaultSortMode, type DataPane } from "../lib/views";
@@ -15,6 +15,15 @@ export type Overlay =
   | {
       kind: "generate";
       targets: Array<{ target: string; keys: string[] }>;
+      busy: boolean;
+      error?: string;
+      base: AnalysisResult;
+    }
+  | {
+      kind: "sync";
+      source: string;
+      target: string;
+      keys: string[];
       busy: boolean;
       error?: string;
       base: AnalysisResult;
@@ -40,6 +49,7 @@ export const INITIAL_SORTS: SortState = {
 
 export interface AppProps {
   root: string;
+  options?: AnalyzeOptions;
   client: EngineClient;
   initialUi: UiConfig;
   configPath: string;

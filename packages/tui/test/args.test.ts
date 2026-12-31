@@ -62,4 +62,23 @@ describe("TUI argument parser", () => {
   test("double dash treats the next argument as a path", () => {
     expect(parseTuiArgs(["--", "--weird-dir"]).root).toBe("--weird-dir");
   });
+
+  test("workspace, project and project-config flags are parsed", () => {
+    expect(
+      parseTuiArgs([
+        "--workspace",
+        "/work/ws",
+        "--project",
+        "service-a",
+        "--project-config",
+        "/work/ws/service-a/envpilot.toml",
+      ]),
+    ).toMatchObject({
+      workspace: "/work/ws",
+      project: "service-a",
+      projectConfig: "/work/ws/service-a/envpilot.toml",
+    });
+    expect(parseTuiArgs(["--project=api"]).project).toBe("api");
+    expect(() => parseTuiArgs(["--workspace"])).toThrow(/requires a value/);
+  });
 });

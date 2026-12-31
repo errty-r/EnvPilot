@@ -24,10 +24,14 @@ export interface OverviewFinding {
   rule: string;
   variable?: string;
   location: string;
+  project?: string;
+  configSource?: string;
+  confidence?: string;
 }
 
 export interface OverviewVariable {
   name: string;
+  project?: string;
   presence: Presence;
   typeLabel: string;
 }
@@ -100,6 +104,9 @@ export function buildOverview(
     severity: finding.severity,
     rule: finding.rule,
     ...(finding.variable ? { variable: finding.variable } : {}),
+    ...(finding.project ? { project: finding.project } : {}),
+    ...(finding.configSource ? { configSource: finding.configSource } : {}),
+    ...(finding.confidence ? { confidence: finding.confidence } : {}),
     location: finding.file
       ? `${finding.file}${finding.line !== undefined ? `:${finding.line}` : ""}`
       : "project",
@@ -124,6 +131,7 @@ export function buildOverview(
     sorts.variables,
   ).map((variable) => ({
     name: variable.name,
+    ...(variable.project ? { project: variable.project } : {}),
     presence: variable.presence,
     typeLabel: formatValueType(variable.valueType),
   }));
@@ -138,7 +146,12 @@ export function buildOverview(
     { source: "compose", present: count((v) => v.presence.compose), total: all.length },
     {
       source: "dockerfile",
-      present: count((v) => Boolean((v.presence as { dockerfile?: boolean }).dockerfile)),
+      present: count((v) => Boolean(v.presence.dockerfile)),
+      total: all.length,
+    },
+    {
+      source: "kubernetes",
+      present: count((v) => Boolean(v.presence.kubernetes)),
       total: all.length,
     },
   ];

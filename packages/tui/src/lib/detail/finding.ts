@@ -64,8 +64,17 @@ export function buildFindingDetail(
     ? `${finding.file}${finding.line !== undefined ? `:${finding.line}` : ""}${finding.column !== undefined ? `:${finding.column}` : ""}`
     : "project";
   out.push(field("Location", truncate(location, Math.max(8, width - 10)), colors.text, colors));
+  if (finding.project) {
+    out.push(field("Project", finding.project, colors.cyan, colors));
+  }
+  if (finding.configSource) {
+    out.push(field("Config", finding.configSource, colors.dim, colors));
+  }
   if (finding.source) {
     out.push(field("Source", finding.source, colors.dim, colors));
+  }
+  if (finding.confidence && finding.confidence !== "confirmed") {
+    out.push(field("Confidence", finding.confidence, colors.yellow, colors));
   }
   if (finding.hint) {
     out.push(blankLine());

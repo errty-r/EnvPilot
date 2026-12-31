@@ -351,12 +351,21 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 - Command palette: `:` or `Ctrl+P`; type to filter, ↑↓ choose, Enter run, Esc close.
   Commands cover pane focus, search, sort, filters, settings/theme picker, background/
   border, refresh, bulk fixes, shortcuts, rule help, project doctor, `.env.example`
-  generate preview/confirmation, ignore, editor, quit. Do **not**
+  generate preview/confirmation, sync preview/confirmation, env diff, ignore,
+  editor, quit. Do **not**
   add a command per theme: there are many themes, so the palette stays short and
   themes are chosen only through the Settings overlay's live-preview picker.
 - Settings overlay (palette → "Open settings & theme picker"): Theme / Border /
   Background rows; ←→ previews live (themes re-render immediately); `s` saves to
   `config.toml` via `saveAppConfig`; Enter applies for the session; Esc reverts.
+- TUI workspace support: `envpilot tui` forwards `--workspace/--project/--project-config`
+  as `AnalyzeOptions` to `use-engine` and refresh/fix/editor/ignore calls (user UI
+  config remains `--config`); custom project/config scope disables the root watcher.
+  Finding details show `project`, `configSource`, non-confirmed `confidence`;
+  variable rows/details qualify duplicate names by project; Source coverage and
+  variable presence include `kubernetes`; `i` passes `finding.project` to
+  `rule.ignore`. Palette also has sync preview/confirmation (`sync` overlay) and a
+  read-only diff details overlay. `TUI_USAGE`/help reflect pane focus (Tab), not views.
 - Context keys act on the focused pane: `Space` selects a finding with a fix (`✓`
   marker), `a` confirms bulk apply of selected fixes or all safe fixes, `Enter` on a
   Findings row opens single-fix confirmation when a fix exists or a read-only
