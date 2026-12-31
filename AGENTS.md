@@ -1,9 +1,12 @@
 # AGENTS.md — EnvPilot
 
 EnvPilot is a project configuration linter. It compares `.env.example`, local `.env*`
-files, JS/TS source code, CI configuration (GitHub Actions, GitLab CI) and Docker
-Compose, then reports missing variables, unused keys, invalid value formats and
-dangerous settings. It can also apply reviewable fixes.
+files, JS/TS (including Zod and SvelteKit `$env/*`), Python, Go, Rust, PHP/Laravel,
+Ruby, Java/Kotlin Spring, C#/ASP.NET Core, CI configuration (GitHub Actions, GitLab
+CI), Docker Compose, Dockerfiles and Kubernetes workloads, then reports missing
+variables, unused keys, invalid value formats and dangerous settings. It can also
+apply reviewable fixes and exposes its analysis to coding agents via `context`, `mcp`
+and `agent instructions`.
 
 ## Repository layout
 
@@ -11,19 +14,25 @@ dangerous settings. It can also apply reviewable fixes.
 crates/envpilot-core/     Rust library: parsers, rules catalog, fixes, suppression, cache
 crates/envpilot-engine/   Rust binary: `analyze`, `serve` (JSON-RPC over stdio)
 protocol/schema.json      Source of truth for the engine protocol (v1)
+schemas/envpilot.schema.json  JSON Schema for envpilot.toml (CLI reads this file)
 packages/config/          @envpilot/config: theme registry + TOML app settings (shared by CLI and TUI)
   src/themes/             types.ts, palettes.ts (data only), index.ts (resolution helpers)
 packages/engine/          TS client for the engine + protocol types
 packages/cli/             `envpilot` CLI (commander), AOT-compiled with Bun
-  src/commands/           one module per command (`check`, `fix`, `init`, `config`, `tui`, `themes`)
+  src/commands/           one module per command (`check`, `fix`, `generate`, `diff`, `sync`,
+                          `doctor`, `rules`, `explain`, `ignore`, `context`, `mcp`, `agent`,
+                          `init`, `config`, `themes`, `tui`, `completions`)
   src/format/             pretty/github/json/sarif formatters behind format/index.ts
-  src/lib/                terminal styling, analysis options, fix preview, TUI launcher
+  src/lib/                terminal styling, analysis/changed/baseline helpers, context brief,
+                          MCP server, agent instructions, config schema, project paths,
+                          fix preview, TUI launcher
   src/program.ts          commander wiring; src/index.ts is only the entrypoint
 packages/tui/             OpenTUI + React terminal UI, AOT-compiled with Bun
   src/app/                App.tsx (composition/render), types, chrome helpers, command list
   src/components/         UI panels and chrome (TopChrome, FooterBar, OverviewPanel, overlays, screen states)
   src/hooks/              state/effects: use-engine, use-appearance, use-dashboard, use-actions, use-keyboard, use-notice
   src/lib/                pure helpers: views/ (filters/sorts/overview), detail/ (detail lines), text, editor, rules, args
+  test/                   headless OpenTUI tests (app-*.test.tsx) + fixture harness
 scripts/compile.ts        AOT builds dist/ (Rust engine + both Bun executables)
 scripts/package-release.ts Packages dist/ + completions + docs into release/
 scripts/version.ts        Checks/syncs the workspace version across Cargo and packages
@@ -31,7 +40,7 @@ scripts/install.sh        Downloads, verifies (SHA256) and installs a release
 README.md / LICENSE       User documentation and MIT license
 .github/workflows/release.yml  Tag-triggered release builds (Linux/macOS/Windows)
 fixtures/                 Small example projects used by tests and manual checks
-.skills/                  Project skills: dev workflow, adding rules, protocol, releases
+.skills/                  Project skills: envpilot-dev, add-analysis-rule, evolve-engine-protocol, release
 .oxlintrc.json            oxlint config (dev-only linter)
 .oxfmtrc.json             oxfmt config (dev-only formatter)
 .bun-version              Pinned Bun toolchain version (1.5.0)
@@ -72,11 +81,19 @@ bun run packages/cli/src/index.ts generate [path] [--write] [--json]
 bun run packages/cli/src/index.ts doctor [path] [--json]
 bun run packages/cli/src/index.ts rules [--category security] [--json]
 bun run packages/cli/src/index.ts explain missing-local [--json]
+bun run packages/cli/src/index.ts ignore missing-ci:OPTIONAL .      # add a project ignore entry
+bun run packages/cli/src/index.ts context . --json                  # agent brief
+bun run packages/cli/src/index.ts mcp .                             # MCP stdio server
+bun run packages/cli/src/index.ts agent instructions . --write      # managed AGENTS.md block
 bun run packages/cli/src/index.ts config validate [path]
+bun run packages/cli/src/index.ts config schema                     # JSON Schema for envpilot.toml
 bun run packages/cli/src/index.ts init . --hook                      # add a git pre-commit hook
+bun run packages/cli/src/index.ts fix . --write --safe               # apply safe fixes (preview by default)
+bun run packages/cli/src/index.ts themes --json                     # list TUI themes
+bun run packages/cli/src/index.ts config show                       # effective user config
 bun run packages/cli/src/index.ts completions bash                  # bash | zsh | fish
 bun run version:check                                               # verify Cargo/packages/lock versions
-bun run version:set 0.2.0                                          # bump every version
+bun run version:set 1.16.0                                         # bump every version
 bun run package:release                                             # archive release/ for current host
 bun run packages/tui/src/index.tsx fixtures/basic                   # run TUI from source (needs a TTY)
 ```
@@ -93,7 +110,7 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 ## Configuration files (all TOML)
 
 - **Project analysis config**: `envpilot.toml` in the project root with strict
-  unknown-key rejection (`required`,
+  unknown-key rejection (including `[types]` options; `required`,
   `ignore`, `exclude`, `projects`, `compose`, `ci_required`, `local_optional`,
   `extra_variables`, `[types]`, `[severity]`, `[section_aliases]`,
   `[variable_aliases]`). `ignore` accepts `*`/`?` globs in rule/variable parts
@@ -172,11 +189,13 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   stay visible); `--baseline <file>`/`--update-baseline` stores line-independent
   `{version:1, findings:[...]}` fingerprints and suppresses matching counts.
   `agent instructions [path] [--write]` prints or upserts a managed EnvPilot block in
-  the project's `AGENTS.md`; `mcp [path]` runs an MCP stdio server (`packages/cli/src/lib/mcp.ts`) wrapping
-  engine helpers as tools; write tools default to previews and require `write: true`;
-  `context [path] [--json]` emits a compact agent brief (`contextVersion: 1`) built
-  from `AnalysisResult`; `ignore <rule[:VARIABLE]> [path]` adds a project ignore entry through the engine's
-  `rule.ignore` handler (atomic TOML/JSON edit, comments preserved);
+  the project's `AGENTS.md`; `mcp [path]` runs an MCP stdio server
+  (`packages/cli/src/lib/mcp.ts`) wrapping engine helpers as tools; write tools
+  default to previews and require `write: true`, and project roots/file paths stay
+  inside the served root; `context [path] [--json]` emits a compact agent brief
+  (`contextVersion: 1`) built from `AnalysisResult`; `ignore <rule[:VARIABLE]> [path]`
+  adds a project ignore entry through the engine's `rule.ignore` handler (atomic
+  TOML/JSON edit, comments preserved);
   `init --hook [--force]` installs `.git/hooks/pre-commit` running
   `envpilot check --changed-only --fail-on warning .`; `config validate` reports
   `config-error` findings from the engine; `sync` previews by default and appends

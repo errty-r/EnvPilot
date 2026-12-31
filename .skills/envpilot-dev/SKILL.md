@@ -38,11 +38,11 @@ bun run packages/cli/src/index.ts doctor .                      # health checks
 bun run packages/cli/src/index.ts rules --category security
 bun run packages/cli/src/index.ts explain missing-local
 bun run packages/cli/src/index.ts ignore missing-ci:OPTIONAL .  # add ignore entry
-bun run packages/cli/src/index.ts context . --json                   # agent brief
-bun run packages/cli/src/index.ts mcp .                            # MCP stdio server
-bun run packages/cli/src/index.ts agent instructions . --write     # AGENTS.md block
+bun run packages/cli/src/index.ts context . --json              # agent brief
+bun run packages/cli/src/index.ts mcp .                         # MCP stdio server
+bun run packages/cli/src/index.ts agent instructions . --write  # AGENTS.md block
 bun run packages/cli/src/index.ts config validate .
-bun run packages/cli/src/index.ts config schema             # JSON Schema for envpilot.toml
+bun run packages/cli/src/index.ts config schema                 # JSON Schema for envpilot.toml
 bun run packages/cli/src/index.ts init . --hook                 # pre-commit hook
 bun run packages/cli/src/index.ts fix fixtures/basic            # dry-run preview
 bun run packages/tui/src/index.tsx fixtures/basic               # interactive TTY only
@@ -50,7 +50,7 @@ bun run packages/cli/src/index.ts themes --json                 # list UI themes
 bun run packages/cli/src/index.ts config show                   # effective user config
 bun run packages/cli/src/index.ts completions bash              # shell completions
 bun run version:check                                           # workspace version consistency
-bun run version:set 0.2.0                                      # bump all versions
+bun run version:set 1.16.0                                      # bump all versions
 bun run package:release                                         # build release/ archive
 ```
 
@@ -65,7 +65,9 @@ rm -rf /tmp/ep-tui && cp -r fixtures/basic /tmp/ep-tui
 ## Configuration and themes
 
 - Project analysis config: `envpilot.toml` (preferred) or legacy `envpilot.json` in
-  the project root. `envpilot init` writes the TOML template.
+  the project root. `envpilot init` writes the TOML template; unknown keys are
+  rejected. `schemas/envpilot.schema.json` is the single source for `envpilot config
+  schema`; edit the JSON file, not a TypeScript copy.
 - User app config: `ENVPILOT_CONFIG` → `$XDG_CONFIG_HOME/envpilot/config.toml` →
   `~/.config/envpilot/config.toml`. `envpilot config init|path|show` manages it.
   `[ui] theme = "system" | <theme id>`, `background = true|false`,
@@ -200,5 +202,6 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
    copy when applying fixes) and check the rendered output. For TUI changes also
    smoke-test `--theme <id>`, `--no-background` and `--border straight` under
    `script`, and run the headless UI tests (`bun test packages/tui`).
-5. Docs: update `AGENTS.md` and the relevant `.skills/*/SKILL.md` when you
-   add config keys, commands, keys or invariants.
+5. Docs: update `README.md`, `AGENTS.md` and the relevant `.skills/*/SKILL.md` when
+   you add config keys, commands, keys, source types or invariants; update
+   `schemas/envpilot.schema.json` when project config fields/types change.

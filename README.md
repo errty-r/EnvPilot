@@ -9,8 +9,9 @@
 ![Rust](https://img.shields.io/badge/Rust-%E2%89%A51.98-orange?logo=rust&logoColor=white)
 
 EnvPilot checks that your environment configuration agrees with itself: every variable
-your code reads is declared in `.env.example`, provided in CI and Compose, present in
-local env files, and typed correctly — and nothing dangerous or unused slips through.
+your code reads is declared in `.env.example`, provided in CI, Compose and Kubernetes,
+present in local env files, and typed correctly — and nothing dangerous or unused slips
+through.
 
 It ships as a Rust analysis engine plus three self-contained Bun executables (no runtime
 required): a CLI, a full-screen TUI dashboard and the engine binary.
@@ -20,9 +21,9 @@ required): a CLI, a full-screen TUI dashboard and the engine binary.
 ## Highlights
 
 - **One source of truth, every source checked** — dotenv files, JS/TS (via `oxc`,
-  including Zod env schemas and SvelteKit `$env/static|dynamic`), Python, Go, Rust, PHP/Laravel, Ruby, Java/Kotlin (Spring),
-C#/ASP.NET Core `IConfiguration`,
-  Dockerfiles, Docker Compose, GitHub Actions and GitLab CI.
+  including Zod env schemas and SvelteKit `$env/static|dynamic`), Python, Go, Rust,
+  PHP/Laravel, Ruby, Java/Kotlin Spring, C#/ASP.NET Core `IConfiguration`,
+  Dockerfiles, Docker Compose, Kubernetes workloads, GitHub Actions and GitLab CI.
 - **Workspace-aware** — discovers nested projects, Compose files and CI inside
   multi-repository workspace roots even when the root itself is not a git repository.
 - **16 focused rules** — missing keys, unused keys, missing CI variables, invalid values,
@@ -38,6 +39,9 @@ C#/ASP.NET Core `IConfiguration`,
   keys safely and `generate` `.env.example` additions (preview by default, backups on write).
 - **Project doctor** — `envpilot doctor` checks the engine, config, git, env files and
   current analysis; also available from the TUI command palette.
+- **Agent-ready** — `envpilot context --json` for a compact brief, `envpilot mcp` for
+  the Model Context Protocol, `envpilot ignore` for safe suppressions and
+  `envpilot agent instructions --write` for an `AGENTS.md` block.
 
 ---
 
@@ -158,6 +162,15 @@ envpilot themes                       # list TUI themes
 envpilot completions bash > envpilot.bash   # bash | zsh | fish
 ```
 
+Use EnvPilot from coding agents:
+
+```sh
+envpilot context . --json              # compact brief: env files, findings, fixes, next commands
+envpilot mcp .                         # MCP stdio server (analyze, doctor, rules, fix, generate, sync, ignore)
+envpilot ignore missing-ci:OPTIONAL .  # add a suppression to envpilot.toml
+envpilot agent instructions . --write  # add a managed block to AGENTS.md
+```
+
 ---
 
 ## CLI reference
@@ -250,8 +263,10 @@ Settings = "Booking"          # GetSection("Settings") binds Booking__*
 DB_URL = "DATABASE_URL"       # code/example references map to DATABASE_URL
 ```
 
-Validate it with `envpilot config validate .` — invalid configs are reported as
-`config-error` findings and never crash analysis.
+Validate it with `envpilot config validate .` — unknown keys are rejected and invalid
+configs are reported as `config-error` findings without crashing analysis.
+`envpilot config schema` prints the JSON Schema for editor autocompletion and agents
+(the checked-in copy is [`schemas/envpilot.schema.json`](schemas/envpilot.schema.json)).
 
 ### User config — TUI settings
 
@@ -426,7 +441,7 @@ bun test && cargo test --workspace    # TS + Rust tests
 bun run compile                       # AOT binaries -> dist/
 bun run package:release               # archive for the current platform -> release/
 bun run version:check                 # verify versions across Cargo/packages/lockfile
-bun run version:set 0.2.0             # bump all versions from Cargo.toml
+bun run version:set 1.16.0            # bump all versions from Cargo.toml
 ```
 
 ### Project layout
@@ -435,11 +450,14 @@ bun run version:set 0.2.0             # bump all versions from Cargo.toml
 crates/envpilot-core/     Rust library: parsers, scanners, rules, fixes, env files
 crates/envpilot-engine/   JSON-RPC engine binary (analyze, fix, rules, doctor, env.diff/sync/generate)
 protocol/schema.json      Source of truth for the engine protocol (v1)
+schemas/envpilot.schema.json  JSON Schema for envpilot.toml
 packages/config/          themes, terminal palette derivation, user TOML config
 packages/engine/          TypeScript client + protocol types
-packages/cli/             commander CLI, formatters, baselines, completions
+packages/cli/             commander CLI, formatters, baselines, completions, MCP server
 packages/tui/             OpenTUI + React dashboard
 scripts/                  compile.ts, package-release.ts, version.ts, install.sh
+.skills/                  Project skills for agents (dev workflow, rules, protocol, releases)
+fixtures/                 Example projects used by tests and manual checks
 ```
 
 `oxlint` and `oxfmt` are root devDependencies only; they are not bundled into the
@@ -447,9 +465,9 @@ executables. Releases are built natively on Linux x86_64, macOS arm64/x86_64 and
 Windows x86_64 by `.github/workflows/release.yml` when a `v*` tag is pushed:
 
 ```sh
-bun run version:set 0.2.0
-git commit -am "chore: release v0.2.0"
-git tag v0.2.0 && git push origin dev --tags
+bun run version:set 1.16.0
+git commit -am "chore: release v1.16.0"
+git tag v1.16.0 && git push origin dev --tags
 ```
 
 ---
