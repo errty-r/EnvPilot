@@ -1,16 +1,8 @@
 import { resolve } from "node:path";
 import type { Command } from "commander";
 import { EngineError, ignoreRuleOnce, rulesOnce, type IgnoreResult } from "@envpilot/engine";
+import { parseRuleEntry } from "../lib/rule-entry";
 import { fail, paint, useColor } from "../lib/terminal";
-
-function parseEntry(raw: string): { rule: string; variable?: string } {
-  const trimmed = raw.trim();
-  const separator = trimmed.indexOf(":");
-  if (separator === -1) return { rule: trimmed };
-  const rule = trimmed.slice(0, separator).trim();
-  const variable = trimmed.slice(separator + 1).trim();
-  return variable ? { rule, variable } : { rule };
-}
 
 export function registerIgnoreCommand(program: Command): void {
   program
@@ -22,7 +14,7 @@ export function registerIgnoreCommand(program: Command): void {
     .option("--no-color", "disable colored output")
     .action(async (entry: string, path: string, options: { json: boolean; color?: boolean }) => {
       const root = resolve(path);
-      const { rule, variable } = parseEntry(entry);
+      const { rule, variable } = parseRuleEntry(entry);
       if (!rule) fail("rule id must not be empty");
       let result: IgnoreResult;
       try {

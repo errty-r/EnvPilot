@@ -14,6 +14,7 @@ import {
 import pkg from "../../package.json";
 import { buildContext } from "./context";
 import { isInsideRoot, resolveInsideRoot } from "./project-path";
+import { parseRuleEntry } from "./rule-entry";
 
 export const MCP_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18"] as const;
 export const MCP_LATEST_PROTOCOL_VERSION = "2025-06-18";
@@ -155,15 +156,6 @@ function rootFrom(params: Record<string, unknown>, defaultRoot: string): string 
   return root;
 }
 
-function parseEntry(raw: string): { rule: string; variable?: string } {
-  const trimmed = raw.trim();
-  const separator = trimmed.indexOf(":");
-  if (separator === -1) return { rule: trimmed };
-  const rule = trimmed.slice(0, separator).trim();
-  const variable = trimmed.slice(separator + 1).trim();
-  return variable ? { rule, variable } : { rule };
-}
-
 async function callTool(
   name: string,
   params: Record<string, unknown>,
@@ -236,7 +228,7 @@ async function callTool(
       const root = rootFrom(params, defaultRoot);
       const entry = str(params, "entry");
       if (!entry) throw new Error("`entry` is required");
-      const { rule, variable } = parseEntry(entry);
+      const { rule, variable } = parseRuleEntry(entry);
       if (!rule) throw new Error("rule id must not be empty");
       const rules = await rulesOnce();
       if (!rules.some((candidate) => candidate.id === rule)) {
