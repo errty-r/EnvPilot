@@ -161,7 +161,7 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   `target/release` (so a stale release build cannot mask your changes). Run
   `cargo build -p envpilot-engine` after every Rust edit.
 - Per-file code-read cache lives in `~/.cache/envpilot/<hash>/code-cache.json`.
-  Delete that file or bump `CACHE_VERSION` in `crates/envpilot-core/src/scanner.rs`
+  Delete that file or bump `CACHE_VERSION` in `crates/envpilot-core/src/scanner/cache.rs`
   after changing extraction logic.
 - Fix backups are written under `~/.cache/envpilot/<hash>/backups/<timestamp>/`.
   `unused-example` intentionally has no automatic fix; never reintroduce deletion
@@ -178,7 +178,10 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
 - Kubernetes manifests are discovered by content (`apiVersion` + `kind:`) and parsed
   with `yaml::parse_all` in `src/k8s.rs`; YAML parse errors in workload files are
   ignored (Helm/Kustomize templates). They set `presence.kubernetes`.
-- Code extraction changes require bumping `CACHE_VERSION` in `scanner.rs`; C#
+- Code extraction changes require bumping `CACHE_VERSION` in `scanner/cache.rs`; C#
+- `scanner/` is split into `config_files.rs` (discovery), `git.rs`, `cache.rs`,
+  `metadata.rs` (appsettings/library/C# constants) and `code_scan.rs` (code walk +
+  cache orchestration); `mod.rs` re-exports the public API.
   `IConfiguration` sections/unknown sections and the C# constants hash are cached
   too. `appsettings*.json`, `.csproj` library variables and commented `.env.example`
   alternatives are general mechanisms; project specifics belong in `envpilot.toml`
