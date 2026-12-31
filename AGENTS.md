@@ -27,6 +27,7 @@ packages/cli/             `envpilot` CLI (commander), AOT-compiled with Bun
                           MCP server, agent instructions, config schema, project paths,
                           fix preview, TUI launcher
   src/program.ts          commander wiring; src/index.ts is only the entrypoint
+  test/                   CLI tests split by area (cli/config/agent/mcp/workflow) with helpers/
 packages/tui/             OpenTUI + React terminal UI, AOT-compiled with Bun
   src/app/                App.tsx (composition/render), types, chrome helpers, command list
   src/components/         UI panels and chrome (TopChrome, FooterBar, OverviewPanel, overlays, screen states)
