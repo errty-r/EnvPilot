@@ -173,6 +173,7 @@ envpilot completions bash > envpilot.bash   # bash | zsh | fish
 | `envpilot rules` | List rules: `--category <category>`, `--json`, `--no-color`. |
 | `envpilot explain <rule>` | Show a rule's description, fix hint and config snippet: `--json`, `--no-color`. |
 | `envpilot ignore <rule[:VARIABLE]> [path]` | Add an entry to the project `ignore` list in `envpilot.toml` (comments and formatting preserved): `--json`, `--no-color`. |
+| `envpilot context [path]` | Print a compact project brief for coding agents (env files, findings, available fixes, next commands): `--json`. |
 | `envpilot init [path]` | Create `envpilot.toml` (`--json` for legacy `envpilot.json`); `--hook [--force]` installs `.git/hooks/pre-commit`. |
 | `envpilot tui [path]` | Open the TUI with `--theme <name>`, `--no-background`, `--border <rounded\|straight>`, `--config <path>`. |
 | `envpilot config path\|init\|show\|validate` | Inspect/create/validate user config or project config. |

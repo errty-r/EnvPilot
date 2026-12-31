@@ -4,6 +4,7 @@ import { launchTui } from "./lib/tui-launch";
 import { registerCheckCommand } from "./commands/check";
 import { registerCompletionsCommand } from "./commands/completions";
 import { registerConfigCommand } from "./commands/config";
+import { registerContextCommand } from "./commands/context";
 import { registerDiffCommand } from "./commands/diff";
 import { registerDoctorCommand } from "./commands/doctor";
 import { registerExplainCommand } from "./commands/explain";
@@ -33,6 +34,7 @@ export function createProgram(): Command {
   registerRulesCommand(program);
   registerExplainCommand(program);
   registerIgnoreCommand(program);
+  registerContextCommand(program);
   registerInitCommand(program);
   registerTuiCommand(program);
   registerConfigCommand(program);

@@ -103,6 +103,29 @@ describe("envpilot CLI", () => {
     expect(res.code).toBe(1); // other non-safe fixes and findings remain
   });
 
+  test("context prints a compact agent brief in text and JSON", async () => {
+    const json = await run(["context", fixture, "--json"]);
+    expect(json.code).toBe(0);
+    const brief = JSON.parse(json.stdout);
+    expect(brief.contextVersion).toBe(1);
+    expect(brief.examples).toContain(".env.example");
+    expect(brief.locals).toContain(".env.local");
+    expect(brief.summary.errors).toBe(1);
+    expect(
+      brief.findings.some(
+        (f: { rule: string; fixable: boolean }) => f.rule === "missing-local" && f.fixable,
+      ),
+    ).toBe(true);
+    expect(brief.nextCommands).toContain("envpilot fix . --write --safe");
+
+    const text = await run(["context", fixture]);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain("# EnvPilot context");
+    expect(text.stdout).toContain("invalid-format");
+    expect(text.stdout).toContain("Next commands");
+    expect(text.stdout).not.toMatch(/[А-Яа-яЁё]/);
+  });
+
   test("ignore appends an entry to envpilot.toml and suppresses the finding", async () => {
     const temp = copyFixture();
     const res = await run(["ignore", "invalid-format:PORT", temp, "--json"]);
