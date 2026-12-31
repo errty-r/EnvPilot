@@ -542,6 +542,8 @@ pub fn scan_any(
         Some("go") => languages::scan_go(file, source_text),
         Some("rs") => languages::scan_rust(file, source_text),
         Some("cs") => languages::scan_csharp_with_constants(file, source_text, csharp_constants),
+        Some("php") => languages::scan_php(file, source_text),
+        Some("rb") => languages::scan_ruby(file, source_text),
         _ => scan_file(file, source_text, source_type),
     }
 }
@@ -562,6 +564,12 @@ pub fn may_read_env(content: &str) -> bool {
         "os.Getenv",
         "os.LookupEnv",
         "env::var",
+        "env(",
+        "getenv(",
+        "$_ENV",
+        "$_SERVER",
+        "ENV[",
+        "ENV.fetch",
         "GetEnvironmentVariable",
         "z.object",
         "z.strictObject",

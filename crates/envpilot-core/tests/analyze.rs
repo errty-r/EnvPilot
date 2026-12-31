@@ -1268,3 +1268,42 @@ fn unknown_config_keys_report_config_error() {
         result.findings
     );
 }
+
+#[test]
+fn scans_php_and_ruby_environment_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        ".env.example",
+        "APP_KEY=\nDB_HOST=\nAPI_URL=\nPORT=\nDEBUG=\n",
+    );
+    write(
+        root,
+        "app.php",
+        "<?php\nenv('APP_KEY');\nenv('DB_HOST', 'localhost');\n$_ENV['API_URL'];\ngetenv('DEBUG');\n",
+    );
+    write(
+        root,
+        "config.rb",
+        "key = ENV[\"APP_KEY\"]\nopt = ENV.fetch(\"PORT\", \"3000\")\n",
+    );
+    let result = analyze_project(root);
+    let unused: Vec<&str> = rules_for(&result, "unused-example")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert!(unused.is_empty(), "{unused:?}");
+    let report = result
+        .variables
+        .iter()
+        .find(|v| v.name == "DB_HOST")
+        .unwrap();
+    assert!(report.reads.iter().any(|r| r.source == "php:env"));
+    let ruby = result
+        .variables
+        .iter()
+        .find(|v| v.name == "APP_KEY")
+        .unwrap();
+    assert!(ruby.reads.iter().any(|r| r.source == "ruby:ENV"));
+}

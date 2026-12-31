@@ -196,9 +196,10 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   contains an env marker (cheap prefilter). Zod env schemas (`z.object` /
   `z.strictObject` / `z.looseObject` in env/config-oriented files or variables)
   count their SCREAMING_SNAKE keys as reads with `.optional()`/`.default()` marking
-  optional reads. Python, Go, Rust and C# are scanned by focused regex scanners in
+  optional reads. Python, Go, Rust, C#, PHP and Ruby are scanned by focused regex scanners in
   `src/languages.rs` (`os.environ`/`os.getenv`, `os.Getenv`/`os.LookupEnv`,
-  `env::var`, `Environment.GetEnvironmentVariable`). C# additionally understands
+  `env::var`, `Environment.GetEnvironmentVariable`, Laravel `env()`/`$_ENV`/`getenv`,
+  Ruby `ENV[]`/`ENV.fetch`). C# additionally understands
   ASP.NET Core `IConfiguration` (`Configuration["Section:Key"]`, `GetValue<T>`,
   `GetConnectionString`, `GetSection`/`GetRequiredSection`, `.Bind`, `.Get<T>`,
   `Configure<T>(GetSection(...))`): `:` maps to `__`, section prefixes bind every
