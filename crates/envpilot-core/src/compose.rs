@@ -3,11 +3,22 @@
 use crate::sources::{Interp, Origin, RawDecl, SourceError};
 use crate::yaml::{self, YKind, YNode};
 
+#[derive(Debug, Clone)]
+pub struct ComposeEnvFile {
+    pub service: String,
+    pub path: String,
+    /// Compose file directory relative to the project root.
+    pub compose_dir: String,
+    pub line: u32,
+    pub column: u32,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ComposeScan {
     pub decls: Vec<RawDecl>,
     pub interpolations: Vec<Interp>,
     pub errors: Vec<SourceError>,
+    pub env_files: Vec<ComposeEnvFile>,
 }
 
 fn trim_scalar(s: &str) -> &str {
@@ -212,6 +223,37 @@ pub fn scan(file: &str, content: &str) -> ComposeScan {
             for (k, v) in svc_map {
                 if k.name == "environment" {
                     env_decls(&svc_key.name, v, file, &mut scan.decls);
+                } else if k.name == "env_file" {
+                    let compose_dir = file
+                        .rsplit_once('/')
+                        .map(|(dir, _)| dir.to_string())
+                        .unwrap_or_default();
+                    let mut entries: Vec<(String, u32, u32)> = Vec::new();
+                    match &v.kind {
+                        YKind::Scalar(path) => entries.push((path.clone(), v.line, v.col)),
+                        YKind::Seq(items) => {
+                            for item in items {
+                                if let Some(path) = item.scalar() {
+                                    entries.push((path.to_string(), item.line, item.col));
+                                } else if let Some(path) = item.get("path").and_then(|p| p.scalar())
+                                {
+                                    entries.push((path.to_string(), item.line, item.col));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                    for (path, line, column) in entries {
+                        if !path.trim().is_empty() {
+                            scan.env_files.push(ComposeEnvFile {
+                                service: svc_key.name.clone(),
+                                path,
+                                compose_dir: compose_dir.clone(),
+                                line,
+                                column,
+                            });
+                        }
+                    }
                 }
             }
         }
@@ -266,6 +308,34 @@ services:
             ]
         );
         assert_eq!(scan.decls[0].line, 6);
+    }
+
+    #[test]
+    fn collects_env_file_entries() {
+        let src = r#"
+services:
+  web:
+    env_file:
+      - .env.common
+      - path: ../shared.env
+        required: false
+  worker:
+    env_file: .env.worker
+"#;
+        let scan = scan("services/api/compose.yaml", src);
+        let files: Vec<(&str, &str, &str)> = scan
+            .env_files
+            .iter()
+            .map(|e| (e.service.as_str(), e.path.as_str(), e.compose_dir.as_str()))
+            .collect();
+        assert_eq!(
+            files,
+            vec![
+                ("web", ".env.common", "services/api"),
+                ("web", "../shared.env", "services/api"),
+                ("worker", ".env.worker", "services/api"),
+            ]
+        );
     }
 
     #[test]

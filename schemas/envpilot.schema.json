@@ -104,6 +104,13 @@
       },
       "description": "Additional Compose files relative to the project root."
     },
+    "optional_compose": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Optional Compose files; missing paths are ignored."
+    },
     "ci_required": {
       "type": "array",
       "items": {

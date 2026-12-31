@@ -112,7 +112,7 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 
 - **Project analysis config**: `envpilot.toml` in the project root with strict
   unknown-key rejection (including `[types]` options; `required`,
-  `ignore`, `exclude`, `projects`, `compose`, `ci_required`, `local_optional`,
+  `ignore`, `exclude`, `projects`, `compose`, `optional_compose`, `ci_required`, `local_optional`,
   `extra_variables`, `[types]`, `[severity]`, `[section_aliases]`,
   `[variable_aliases]`). `ignore` accepts `*`/`?` globs in rule/variable parts
   (`unused-example:LEGACY_*`, `*:DEBUG_*`); `[types]` supports `{ enum = [...] }`,
@@ -206,7 +206,7 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `init --hook [--force]` installs `.git/hooks/pre-commit` running
   `envpilot check --changed-only --fail-on warning .`; `config validate` reports
   `config-error` findings from the engine; `sync` previews by default and appends
-  only missing keys with `--write`; `generate` previews missing `.env.example` keys
+  only missing keys with `--write` (`--dry-run` forces preview); `generate` previews missing `.env.example` keys
   (code/Compose/config `required`/`types`) and appends `KEY=` lines with `--write`;
   `doctor` reports structured project health checks and exits `1` on errors.
 - Workspace config composition (`analysis/workspace.rs`): the root config plus
@@ -259,11 +259,13 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   validation/missing findings). Compose `${VAR:-default}` references do not require
   local variables. `missing-ci` only checks runtime/integration/E2E workflows
   (`services:`, Compose/run, integration/E2E/migrate/app-start commands) or the
-  explicit `ci_required` list. The GitHub workflow scanner parses `run:` scripts:
+  explicit `ci_required` list; `.github/actions/**/action.yml` composite actions are
+  scanned like workflow steps. The GitHub workflow scanner parses `run:` scripts:
   inline `KEY=value`/`export` assignments become provided variables, test runners
   flag `test_runner`, and test-only source files (`tests/`, `*.test.*`, `*_test.*`,
   etc.) are excluded from `required_ci_vars`. Runner-managed (`CI`, `GITHUB_*`,
-  `RUNNER_*`, `ACTIONS_*`) and test-runner-managed variables (`NODE_ENV`, etc.)
+  `RUNNER_*`, `ACTIONS_*`) and test-runner-managed variables (`NODE_ENV`,
+  `ASPNETCORE_ENVIRONMENT`, `DOTNET_ENVIRONMENT`, etc.)
   are never required by `missing-ci`; `ignore = ["missing-ci:VAR"]` remains the
   explicit config escape hatch.
   Reads carry an `optional` flag (fallback `??`/`||`, destructuring defaults,
@@ -276,7 +278,10 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   changes.
 - Other sources: Dockerfiles (`src/dockerfile.rs`, `ARG`/`ENV`, presence.dockerfile),
   Kubernetes workload manifests (`src/k8s.rs`, multi-document YAML, container `env`
-  literal and `valueFrom` references, presence.kubernetes),
+  literal and `valueFrom` references, presence.kubernetes), Compose `env_file`
+  declarations and `.env` next to Compose files (`analysis/workspace.rs`,
+  `compose.rs` `env_files`; service `compose`/`optional_compose` paths resolve from
+  the service dir; missing optional files are ignored),
   GitHub `on.workflow_call.secrets` (CI-provided), GitLab `include: local`
   followed recursively in `scanner::scan_ci_sources`. `public-secret` flags
   secret-like variables with client prefixes (`VITE_`, `NEXT_PUBLIC_`, `REACT_APP_`,

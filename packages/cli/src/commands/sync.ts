@@ -12,6 +12,7 @@ export function registerSyncCommand(program: Command): void {
     .option("--from <file>", "source dotenv file", ".env.example")
     .option("--to <file>", "target dotenv file", ".env.local")
     .option("--write", "append the missing keys to the target", false)
+    .option("--dry-run", "preview only, even with --write", false)
     .option("--json", "print the result as JSON", false)
     .option("--no-color", "disable colored output")
     .action(
@@ -21,11 +22,13 @@ export function registerSyncCommand(program: Command): void {
           from: string;
           to: string;
           write: boolean;
+          dryRun: boolean;
           json: boolean;
           color?: boolean;
         },
       ) => {
         const root = resolve(path);
+        const write = options.write && !options.dryRun;
         let source: string;
         let target: string;
         try {
@@ -37,7 +40,7 @@ export function registerSyncCommand(program: Command): void {
         if (source === target) fail("--from and --to must be different files");
         let result: EnvSyncResult;
         try {
-          result = await syncEnvOnce(source, target, options.write);
+          result = await syncEnvOnce(source, target, write);
         } catch (error) {
           if (error instanceof EngineError) fail(error.message);
           fail(error instanceof Error ? error.message : String(error));

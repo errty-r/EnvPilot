@@ -38,6 +38,15 @@ describe("envpilot CLI", () => {
     expect(sarif.runs[0].results.length).toBeGreaterThan(0);
   });
 
+  test("fix --write --dry-run does not modify files", async () => {
+    const temp = copyFixture();
+    const before = readFileSync(join(temp, ".env.local"), "utf8");
+    const res = await run(["fix", temp, "--write", "--dry-run"]);
+    expect(res.code).toBe(0);
+    expect(res.stdout).toContain("NODE_ENV=development");
+    expect(readFileSync(join(temp, ".env.local"), "utf8")).toBe(before);
+  });
+
   test("fix without --write only previews", async () => {
     const temp = copyFixture();
     const before = readFileSync(join(temp, ".env.local"), "utf8");

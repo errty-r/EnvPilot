@@ -77,6 +77,7 @@ pub struct ComposeAll {
     pub decls: Vec<crate::sources::RawDecl>,
     pub interpolations: Vec<crate::sources::Interp>,
     pub errors: Vec<SourceError>,
+    pub env_files: Vec<crate::compose::ComposeEnvFile>,
 }
 
 pub fn scan_compose_sources(sources: &[YamlSource]) -> ComposeAll {
@@ -86,6 +87,7 @@ pub fn scan_compose_sources(sources: &[YamlSource]) -> ComposeAll {
         all.decls.extend(scan.decls);
         all.interpolations.extend(scan.interpolations);
         all.errors.extend(scan.errors);
+        all.env_files.extend(scan.env_files);
     }
     all
 }

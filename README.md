@@ -179,11 +179,11 @@ envpilot agent instructions . --write  # add a managed block to AGENTS.md
 | --- | --- |
 | `envpilot [tui] [path]` | Open the TUI (default command in a TTY; prints help otherwise). |
 | `envpilot check [path]` | Analyze the project. Options: `-f, --format <pretty\|json\|github\|sarif>`, `--fail-on <error\|warning\|info\|never>`, `--changed-only`, `--base <ref>`, `--baseline <file>`, `--update-baseline`, `--workspace <path>`, `--project <name>`, `--config <file>`, `--no-color`. |
-| `envpilot fix [path]` | Preview/apply automatic fixes: `--write`, `--safe`, `--json`, `--no-color`. |
-| `envpilot generate [path]` | Preview/add missing `.env.example` keys from code, Compose and config `required`/`types`: `--write`, `--json`, `--no-color`. New lines are `KEY=` (values are never copied). |
+| `envpilot fix [path]` | Preview/apply automatic fixes: `--write`, `--dry-run`, `--safe`, `--json`, `--no-color`. |
+| `envpilot generate [path]` | Preview/add missing `.env.example` keys from code, Compose and config `required`/`types`: `--write`, `--dry-run`, `--json`, `--no-color`. New lines are `KEY=` (values are never copied). |
 | `envpilot doctor [path]` | Check engine, project config, git, `.env.example`, local env files and analysis: `--json`, `--no-color`. Exits `1` when a check reports an error. |
 | `envpilot diff <left> <right>` | Compare two dotenv files; secret values are masked; exits `1` when they differ. |
-| `envpilot sync [path]` | Preview/append keys missing from the target: `--from <file>` (default `.env.example`), `--to <file>` (default `.env.local`), `--write`, `--json`. |
+| `envpilot sync [path]` | Preview/append keys missing from the target: `--from <file>` (default `.env.example`), `--to <file>` (default `.env.local`), `--write`, `--dry-run`, `--json`. |
 | `envpilot rules` | List rules: `--category <category>`, `--json`, `--no-color`. |
 | `envpilot explain <rule>` | Show a rule's description, fix hint and config snippet: `--json`, `--no-color`. |
 | `envpilot ignore <rule[:VARIABLE]> [path]` | Add an entry to the project `ignore` list in `envpilot.toml` (comments and formatting preserved): `--json`, `--no-color`. |
@@ -238,6 +238,7 @@ exclude = ["vendor"]
 # Workspace project directories and extra Compose files (relative to the root).
 projects = ["gateway/identity", "management"]
 compose = ["../infrastructure/docker-compose.yml"]
+optional_compose = ["../infra/compose.local.yml"]  # missing files are ignored
 
 # CI/local/library controls.
 ci_required = ["DATABASE_URL"]     # checked even when CI only runs unit tests
@@ -335,6 +336,10 @@ changes from nested git repositories. Set `projects = [...]` in the root
 `envpilot.toml` to limit discovery to listed project directories, and `compose =
 [...]` to include Compose files from a sibling repository (paths stay root-relative;
 fixes target the nearest nested example/local env file).
+Compose `env_file` entries and `.env` files next to a Compose file are linked to
+container variables/interpolation; service-level `compose`/`optional_compose` paths
+resolve relative to the service directory. Missing optional Compose files are
+ignored.
 
 A workspace root can compose per-service configs automatically:
 
@@ -409,8 +414,11 @@ variables:
 - `KEY=value` assignments and `export KEY=value` in workflow `run:` scripts count
   as CI-provided values (including `$GITHUB_ENV` patterns);
 - runner-managed variables (`CI`, `GITHUB_*`, `RUNNER_*`, `ACTIONS_*`) and test
-  runner variables (e.g. `NODE_ENV`, `JEST_WORKER_ID`, `PYTEST_CURRENT_TEST`) do
-  not need declarations when a test runner runs;
+  runner variables (e.g. `NODE_ENV`, `JEST_WORKER_ID`, `PYTEST_CURRENT_TEST`,
+  `ASPNETCORE_ENVIRONMENT`, `DOTNET_ENVIRONMENT`) do not need declarations when a
+  test runner runs;
+- composite actions under `.github/actions/**/action.yml` contribute their `env:`
+  and `run:` scripts like workflow steps;
 - use `ci_required = [...]` to require specific variables even in unit-only CI, and
   `ignore = ["missing-ci:VARIABLE"]` for explicit project exceptions.
 

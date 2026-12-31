@@ -78,6 +78,8 @@ pub struct Config {
     pub projects: Vec<String>,
     /// Additional Compose files (relative to the root, may point outside it).
     pub compose: Vec<String>,
+    /// Optional Compose files: missing paths are ignored silently.
+    pub optional_compose: Vec<String>,
     /// Variables that must be provided by CI when CI checks are enabled.
     pub ci_required: Vec<String>,
     /// Variables that do not need to be set in local env files.
@@ -264,6 +266,7 @@ impl Config {
         // Workspace discovery fields are handled by the workspace loader.
         out.projects = Vec::new();
         out.compose = Vec::new();
+        out.optional_compose = Vec::new();
         out
     }
 

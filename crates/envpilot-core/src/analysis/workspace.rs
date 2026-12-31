@@ -97,6 +97,7 @@ pub(super) fn load_workspace(root: &Path, config_path: Option<&Path>) -> Workspa
     let root_compose: Vec<String> = root_config
         .compose
         .iter()
+        .chain(root_config.optional_compose.iter())
         .map(|value| join_relative_path("", value.trim()))
         .filter(|value| !value.is_empty())
         .collect();
@@ -116,6 +117,7 @@ pub(super) fn load_workspace(root: &Path, config_path: Option<&Path>) -> Workspa
                 let compose_paths = service
                     .compose
                     .iter()
+                    .chain(service.optional_compose.iter())
                     .map(|value| join_relative_path(&prefix, value.trim()))
                     .filter(|value| !value.is_empty())
                     .collect();
@@ -256,7 +258,55 @@ pub(super) fn build_scope_inputs(
         }
     }
     sources.compose.sort_by(|a, b| a.rel.cmp(&b.rel));
-    let compose = scanner::scan_compose_sources(&sources.compose);
+    let mut compose = scanner::scan_compose_sources(&sources.compose);
+    for env_file in &compose.env_files {
+        let rel = join_relative_path(&env_file.compose_dir, env_file.path.trim());
+        let Some(content) = std::fs::read_to_string(root.join(&rel)).ok() else {
+            continue;
+        };
+        for entry in crate::dotenv::parse(&content).entries {
+            compose.decls.push(crate::sources::RawDecl {
+                var: entry.key,
+                file: rel.clone(),
+                line: entry.line,
+                column: entry.column,
+                origin: crate::sources::Origin::Compose,
+                value: Some(entry.value),
+                reference: false,
+                service: Some(env_file.service.clone()),
+            });
+        }
+    }
+    // Compose automatically reads `.env` next to the compose file for interpolation.
+    for source in &sources.compose {
+        let dir = source
+            .rel
+            .rsplit_once('/')
+            .map(|(dir, _)| dir.to_string())
+            .unwrap_or_default();
+        let rel = if dir.is_empty() {
+            ".env".to_string()
+        } else {
+            format!("{dir}/.env")
+        };
+        if sources.dotenv.iter().any(|dotenv| dotenv.rel == rel)
+            || sources.dotenv.iter().any(|dotenv| dotenv.rel == source.rel)
+        {
+            continue;
+        }
+        let Some(content) = std::fs::read_to_string(root.join(&rel)).ok() else {
+            continue;
+        };
+        let parsed = crate::dotenv::parse(&content);
+        sources.local_paths.push(rel.clone());
+        sources.dotenv.push(crate::scanner::DotenvSource {
+            rel,
+            content,
+            role: "local",
+            parsed,
+            commented: Vec::new(),
+        });
+    }
     let ci = scanner::scan_ci_sources(root, &sources);
 
     let owns = |rel: &str| scope_index(scopes, rel) == index && !scope.config.is_excluded(rel);

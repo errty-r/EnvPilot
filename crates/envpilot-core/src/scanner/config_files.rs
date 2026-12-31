@@ -57,7 +57,14 @@ fn is_github_workflow(rel: &str) -> bool {
         return false;
     }
     let parts: Vec<&str> = lower.split('/').collect();
-    parts.len() >= 3 && parts[parts.len() - 3] == ".github" && parts[parts.len() - 2] == "workflows"
+    let workflow = parts.len() >= 3
+        && parts[parts.len() - 3] == ".github"
+        && parts[parts.len() - 2] == "workflows";
+    let action = parts.len() >= 4
+        && parts[0] == ".github"
+        && parts[1] == "actions"
+        && matches!(parts.last(), Some(&"action.yml") | Some(&"action.yaml"));
+    workflow || action
 }
 
 fn walk_config_files(

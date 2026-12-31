@@ -211,8 +211,12 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   `[section_aliases]`, `[variable_aliases]`), never hard-coded in envpilot.
   `ignore` accepts `*`/`?` globs; `[types]` supports `{ regex = "..." }` and
   `{ min = ..., max = ... }` in addition to simple types and `{ enum = [...] }`.
+- Compose `env_file` paths are collected by `compose::scan` (`env_files`) and loaded
+  into compose declarations per scope in `analysis/workspace.rs`; `.env` next to a
+  compose file is added as a local dotenv source when present.
 - CI scanners live in `src/ci/` (`mod.rs` for `CiScan`/shared helpers, `github.rs`,
-  `gitlab.rs`; add new CI providers as their own modules and re-export from `mod.rs`).
+  `gitlab.rs`; add new CI providers as their own modules and re-export from `mod.rs`;
+  `.github/actions/**/action.yml` composite actions are treated as GitHub sources).
 - `missing-ci` is scoped to CI processes: `ci::scan_github` parses workflow `run:`
   scripts for runtime/test commands and inline `KEY=value`/`export` assignments;
   test-only files are excluded from `required_ci_vars`; runner/test-runner managed

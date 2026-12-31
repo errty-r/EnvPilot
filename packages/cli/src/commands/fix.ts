@@ -11,16 +11,24 @@ export function registerFixCommand(program: Command): void {
     .description("show or apply automatic fixes")
     .argument("[path]", "project root", ".")
     .option("--write", "apply the fixes (preview only by default)", false)
+    .option("--dry-run", "preview only, even with --write", false)
     .option("--safe", "only include fixes marked safe", false)
     .option("--json", "print the result as JSON", false)
     .option("--no-color", "disable colored output")
     .action(
       async (
         path: string,
-        options: { write: boolean; safe: boolean; json: boolean; color?: boolean },
+        options: {
+          write: boolean;
+          dryRun: boolean;
+          safe: boolean;
+          json: boolean;
+          color?: boolean;
+        },
       ) => {
         const root = resolve(path);
         const color = useColor(options.color);
+        const write = options.write && !options.dryRun;
         const result = await withAnalysis(root);
         const fixes = options.safe
           ? result.fixes.filter((fix) => fix.safety === "safe")
@@ -29,7 +37,7 @@ export function registerFixCommand(program: Command): void {
           ? "No safe automatic fixes available."
           : "No automatic fixes available.";
 
-        if (!options.write) {
+        if (!write) {
           if (options.json) {
             console.log(JSON.stringify(fixes, null, 2));
             process.exit(0);

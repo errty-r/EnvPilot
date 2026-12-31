@@ -145,3 +145,67 @@ fn running_from_service_uses_only_its_config() {
     );
     assert!(result.variables.iter().all(|v| v.project.is_none()));
 }
+
+#[test]
+fn service_compose_env_file_and_compose_dir_dotenv_are_linked() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "envpilot.toml", "projects = [\"service-a\"]\n");
+    write(
+        root,
+        "service-a/envpilot.toml",
+        "compose = [\"../infra/docker-compose.yml\"]\noptional_compose = [\"../missing/compose.yml\"]\n",
+    );
+    write(
+        root,
+        "service-a/.env.example",
+        "ENV_FILE_KEY=\nFROM_DOTENV=\n",
+    );
+    write(
+        root,
+        "infra/docker-compose.yml",
+        r#"
+services:
+  api:
+    env_file:
+      - .env.common
+    environment:
+      FROM_DOTENV: ${FROM_DOTENV}
+"#,
+    );
+    write(root, "infra/.env.common", "ENV_FILE_KEY=from-env-file\n");
+    write(root, "infra/.env", "FROM_DOTENV=from-compose-dotenv\n");
+
+    let result = analyze_project(root);
+    assert!(
+        rules_for(&result, "compose-unset").is_empty(),
+        "{:?}",
+        result.findings
+    );
+    assert!(rules_for(&result, "unused-example").is_empty());
+    let env_file = result
+        .variables
+        .iter()
+        .find(|v| v.name == "ENV_FILE_KEY")
+        .unwrap();
+    assert!(env_file.presence.compose);
+    assert!(
+        env_file
+            .occurrences
+            .iter()
+            .any(|o| o.file == "infra/.env.common" && o.source == "compose")
+    );
+    let from_dotenv = result
+        .variables
+        .iter()
+        .find(|v| v.name == "FROM_DOTENV")
+        .unwrap();
+    assert!(from_dotenv.presence.local);
+    assert!(
+        result
+            .files
+            .iter()
+            .any(|f| f.path == "infra/docker-compose.yml")
+    );
+    assert!(result.files.iter().any(|f| f.path == "infra/.env"));
+}

@@ -137,6 +137,8 @@ pub(super) fn is_test_runner_variable(name: &str) -> bool {
             | "PYTEST_CURRENT_TEST"
             | "PYTEST_VERSION"
             | "RUST_BACKTRACE"
+            | "ASPNETCORE_ENVIRONMENT"
+            | "DOTNET_ENVIRONMENT"
     )
 }
 

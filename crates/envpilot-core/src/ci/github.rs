@@ -167,6 +167,21 @@ pub fn scan_github(file: &str, content: &str) -> CiScan {
             }
         }
     }
+    let scan_steps = |steps: &[YNode], scope: &str, scan: &mut CiScan| {
+        for (idx, step) in steps.iter().enumerate() {
+            if let Some(env) = step.get("env") {
+                github_env_map(
+                    env,
+                    file,
+                    Some(&format!("{scope}:step:{}", idx + 1)),
+                    &mut scan.decls,
+                );
+            }
+            if let Some(script) = step.get("run").and_then(|r| r.scalar()) {
+                scan_run_script(script, scan);
+            }
+        }
+    };
     if let Some(jobs) = root.get("jobs").and_then(|j| j.as_map()) {
         for (job_key, job_node) in jobs {
             if job_node.get("services").is_some() {
@@ -181,21 +196,17 @@ pub fn scan_github(file: &str, content: &str) -> CiScan {
                 );
             }
             if let Some(steps) = job_node.get("steps").and_then(|s| s.as_seq()) {
-                for (idx, step) in steps.iter().enumerate() {
-                    if let Some(env) = step.get("env") {
-                        github_env_map(
-                            env,
-                            file,
-                            Some(&format!("job:{}:step:{}", job_key.name, idx + 1)),
-                            &mut scan.decls,
-                        );
-                    }
-                    if let Some(script) = step.get("run").and_then(|r| r.scalar()) {
-                        scan_run_script(script, &mut scan);
-                    }
-                }
+                scan_steps(steps, &format!("job:{}", job_key.name), &mut scan);
             }
         }
+    }
+
+    if let Some(steps) = root
+        .get("runs")
+        .and_then(|runs| runs.get("steps"))
+        .and_then(|s| s.as_seq())
+    {
+        scan_steps(steps, "action", &mut scan);
     }
 
     let mut seen_refs: BTreeSet<(String, u32, u32)> = BTreeSet::new();
@@ -317,6 +328,25 @@ jobs:
                 .any(|d| d.var == "NPM_TOKEN" && d.reference)
         );
         assert!(!scan.decls.iter().any(|d| d.var == "environment"));
+    }
+
+    #[test]
+    fn scans_composite_action_steps_and_env() {
+        let src = r#"
+name: Setup
+description: Shared composite action
+runs:
+  using: composite
+  steps:
+    - run: API_TOKEN=ci-token docker compose up -d
+      env:
+        COMPOSITE_FLAG: "1"
+"#;
+        let scan = scan_github(".github/actions/setup/action.yml", src);
+        assert!(scan.errors.is_empty());
+        assert!(scan.runtime);
+        assert!(scan.decls.iter().any(|d| d.var == "COMPOSITE_FLAG"));
+        assert!(scan.run_env.contains("API_TOKEN"));
     }
 
     #[test]
