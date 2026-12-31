@@ -4,33 +4,16 @@ import {
   applyFixesOnce,
   diffEnvOnce,
   doctorOnce,
-  EngineError,
   generateExampleOnce,
   ignoreRuleOnce,
   rulesOnce,
   syncEnvOnce,
   type AnalysisResult,
 } from "@envpilot/engine";
-import pkg from "../../package.json";
-import { buildContext } from "./context";
-import { isInsideRoot, resolveInsideRoot } from "./project-path";
-import { parseRuleEntry } from "./rule-entry";
-
-export const MCP_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18"] as const;
-export const MCP_LATEST_PROTOCOL_VERSION = "2025-06-18";
-
-interface JsonRpcRequest {
-  jsonrpc: "2.0";
-  id?: number | string | null;
-  method: string;
-  params?: Record<string, unknown>;
-}
-
-export interface McpTool {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-}
+import { buildContext } from "../context";
+import { isInsideRoot, resolveInsideRoot } from "../project-path";
+import { parseRuleEntry } from "../rule-entry";
+import type { McpTool } from "./protocol";
 
 const ROOT_SCHEMA = {
   root: {
@@ -156,16 +139,15 @@ function rootFrom(params: Record<string, unknown>, defaultRoot: string): string 
   return root;
 }
 
-async function callTool(
+/** Executes one MCP tool by name. Errors are returned by the server as tool errors. */
+export async function callTool(
   name: string,
   params: Record<string, unknown>,
   defaultRoot: string,
 ): Promise<unknown> {
   switch (name) {
-    case "envpilot_analyze": {
-      const result = await analyzeOnce(rootFrom(params, defaultRoot));
-      return buildContext(result);
-    }
+    case "envpilot_analyze":
+      return buildContext(await analyzeOnce(rootFrom(params, defaultRoot)));
     case "envpilot_doctor":
       return doctorOnce(rootFrom(params, defaultRoot));
     case "envpilot_rules": {
@@ -238,76 +220,5 @@ async function callTool(
     }
     default:
       throw new Error(`unknown tool "${name}"`);
-  }
-}
-
-export interface McpResponse {
-  jsonrpc: "2.0";
-  id?: number | string | null;
-  result?: unknown;
-  error?: { code: number; message: string };
-}
-
-/** Handles one MCP JSON-RPC message. Returns null for notifications. */
-export async function handleMcpMessage(
-  message: JsonRpcRequest,
-  defaultRoot: string,
-): Promise<McpResponse | null> {
-  const isNotification = message.id === undefined || message.id === null;
-  const reply = (result: unknown): McpResponse => ({
-    jsonrpc: "2.0",
-    ...(isNotification ? {} : { id: message.id }),
-    result,
-  });
-  const error = (code: number, text: string): McpResponse => ({
-    jsonrpc: "2.0",
-    ...(isNotification ? {} : { id: message.id }),
-    error: { code, message: text },
-  });
-  const params = message.params ?? {};
-
-  if (isNotification) return null;
-
-  switch (message.method) {
-    case "initialize": {
-      const requested = str(params, "protocolVersion");
-      const protocolVersion =
-        requested && (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
-          ? requested
-          : MCP_LATEST_PROTOCOL_VERSION;
-      return reply({
-        protocolVersion,
-        capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "envpilot", version: pkg.version },
-        instructions:
-          "EnvPilot is a project configuration linter. Start with envpilot_analyze; inspect rules with envpilot_rules/envpilot_explain; preview writes with envpilot_fix/envpilot_generate/envpilot_sync and only pass write=true when the user asked to change files. Never delete keys from .env.example; envpilot_ignore updates envpilot.toml atomically.",
-      });
-    }
-    case "ping":
-      return reply({});
-    case "tools/list":
-      return reply({ tools: MCP_TOOLS });
-    case "tools/call": {
-      const name = str(params, "name");
-      if (!name) return error(-32602, "`name` is required");
-      const args = (params.arguments as Record<string, unknown> | undefined) ?? {};
-      if (!MCP_TOOLS.some((tool) => tool.name === name)) {
-        return error(-32602, `unknown tool "${name}"`);
-      }
-      try {
-        const result = await callTool(name, args, defaultRoot);
-        return reply({
-          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-        });
-      } catch (err) {
-        const text = err instanceof EngineError || err instanceof Error ? err.message : String(err);
-        return reply({
-          content: [{ type: "text", text }],
-          isError: true,
-        });
-      }
-    }
-    default:
-      return error(-32601, `unknown method "${message.method}"`);
   }
 }
