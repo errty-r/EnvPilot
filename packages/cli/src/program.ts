@@ -1,6 +1,7 @@
 import { Command } from "commander";
 import { resolve } from "node:path";
 import { launchTui } from "./lib/tui-launch";
+import { registerAgentCommand } from "./commands/agent";
 import { registerCheckCommand } from "./commands/check";
 import { registerCompletionsCommand } from "./commands/completions";
 import { registerConfigCommand } from "./commands/config";
@@ -12,6 +13,7 @@ import { registerGenerateCommand } from "./commands/generate";
 import { registerIgnoreCommand } from "./commands/ignore";
 import { registerFixCommand } from "./commands/fix";
 import { registerInitCommand } from "./commands/init";
+import { registerMcpCommand } from "./commands/mcp";
 import { registerRulesCommand } from "./commands/rules";
 import { registerSyncCommand } from "./commands/sync";
 import { registerThemesCommand } from "./commands/themes";
@@ -35,6 +37,8 @@ export function createProgram(): Command {
   registerExplainCommand(program);
   registerIgnoreCommand(program);
   registerContextCommand(program);
+  registerMcpCommand(program);
+  registerAgentCommand(program);
   registerInitCommand(program);
   registerTuiCommand(program);
   registerConfigCommand(program);

@@ -39,6 +39,8 @@ bun run packages/cli/src/index.ts rules --category security
 bun run packages/cli/src/index.ts explain missing-local
 bun run packages/cli/src/index.ts ignore missing-ci:OPTIONAL .  # add ignore entry
 bun run packages/cli/src/index.ts context . --json                   # agent brief
+bun run packages/cli/src/index.ts mcp .                            # MCP stdio server
+bun run packages/cli/src/index.ts agent instructions . --write     # AGENTS.md block
 bun run packages/cli/src/index.ts config validate .
 bun run packages/cli/src/index.ts init . --hook                 # pre-commit hook
 bun run packages/cli/src/index.ts fix fixtures/basic            # dry-run preview

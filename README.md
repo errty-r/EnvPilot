@@ -174,6 +174,8 @@ envpilot completions bash > envpilot.bash   # bash | zsh | fish
 | `envpilot explain <rule>` | Show a rule's description, fix hint and config snippet: `--json`, `--no-color`. |
 | `envpilot ignore <rule[:VARIABLE]> [path]` | Add an entry to the project `ignore` list in `envpilot.toml` (comments and formatting preserved): `--json`, `--no-color`. |
 | `envpilot context [path]` | Print a compact project brief for coding agents (env files, findings, available fixes, next commands): `--json`. |
+| `envpilot agent instructions [path]` | Print EnvPilot usage instructions for coding agents, or add/update the managed block in `AGENTS.md` with `--write`. |
+| `envpilot mcp [path]` | Run the Model Context Protocol server over stdio for coding agents (`envpilot_analyze`, `envpilot_doctor`, `envpilot_rules`, `envpilot_explain`, `envpilot_diff`, `envpilot_generate`, `envpilot_sync`, `envpilot_fix`, `envpilot_ignore`). Writes are previews unless `write: true` is passed explicitly. |
 | `envpilot init [path]` | Create `envpilot.toml` (`--json` for legacy `envpilot.json`); `--hook [--force]` installs `.git/hooks/pre-commit`. |
 | `envpilot tui [path]` | Open the TUI with `--theme <name>`, `--no-background`, `--border <rounded\|straight>`, `--config <path>`. |
 | `envpilot config path\|init\|show\|validate` | Inspect/create/validate user config or project config. |
