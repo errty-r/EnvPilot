@@ -184,6 +184,24 @@ envpilot completions bash > envpilot.bash   # bash | zsh | fish
 
 Exit codes: `0` success / nothing to fail, `1` findings at or above `--fail-on`, `2` usage or engine error.
 
+### Agent integration
+
+EnvPilot is designed to be driven by coding agents without parsing prose:
+
+- `envpilot context . --json` returns a compact brief (`contextVersion: 1`): env
+  files, findings with locations and fixability, available fixes and next commands.
+- `envpilot mcp .` starts a Model Context Protocol server over stdio with tools
+  `envpilot_analyze`, `envpilot_doctor`, `envpilot_rules`, `envpilot_explain`,
+  `envpilot_diff`, `envpilot_generate`, `envpilot_sync`, `envpilot_fix` and
+  `envpilot_ignore`. Write tools preview by default and only write with
+  `write: true`; `envpilot_ignore` edits the project config atomically.
+- `envpilot agent instructions . --write` adds or updates a managed EnvPilot block
+  in the project's `AGENTS.md` (existing content is preserved).
+- `envpilot ignore <rule[:VARIABLE]> .` is the CLI equivalent of the TUI suppress
+  action and keeps `envpilot.toml` comments/formatting intact.
+- `envpilot check --format json|sarif` and `envpilot rules --json` stay stable for
+  scripts and CI.
+
 ---
 
 ## Configuration
