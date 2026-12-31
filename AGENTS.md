@@ -190,7 +190,7 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `{version:1, findings:[...]}` fingerprints and suppresses matching counts.
   `agent instructions [path] [--write]` prints or upserts a managed EnvPilot block in
   the project's `AGENTS.md`; `mcp [path]` runs an MCP stdio server
-  (`packages/cli/src/lib/mcp.ts`) wrapping engine helpers as tools; write tools
+  (`packages/cli/src/lib/mcp/` modules) wrapping engine helpers as tools; write tools
   default to previews and require `write: true`, and project roots/file paths stay
   inside the served root; `context [path] [--json]` emits a compact agent brief
   (`contextVersion: 1`) built from `AnalysisResult`; `ignore <rule[:VARIABLE]> [path]`
