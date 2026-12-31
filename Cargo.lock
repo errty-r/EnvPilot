@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "envpilot-core"
-version = "1.15.7"
+version = "1.15.8"
 dependencies = [
  "blake3",
  "ignore",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "envpilot-engine"
-version = "1.15.7"
+version = "1.15.8"
 dependencies = [
  "envpilot-core",
  "notify",

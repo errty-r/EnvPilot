@@ -217,8 +217,8 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   merged into JS/TS results. Zod env schemas (`z.object` /
   `z.strictObject` / `z.looseObject` in env/config-oriented files or variables)
   count their SCREAMING_SNAKE keys as reads with `.optional()`/`.default()` marking
-  optional reads. Python, Go, Rust, C#, PHP and Ruby are scanned by focused regex scanners in
-  `src/languages.rs` (`os.environ`/`os.getenv`, `os.Getenv`/`os.LookupEnv`,
+  optional reads. Python, Go, Rust, C#, PHP, Ruby and Java/Kotlin are scanned by
+  focused regex modules in `src/languages/` (`os.environ`/`os.getenv`, `os.Getenv`/`os.LookupEnv`,
   `env::var`, `Environment.GetEnvironmentVariable`, Laravel `env()`/`$_ENV`/`getenv`,
   Ruby `ENV[]`/`ENV.fetch`, Java/Kotlin Spring `@Value("${KEY}")`,
   `System.getenv`, `@ConfigurationProperties`). Values referencing secret managers

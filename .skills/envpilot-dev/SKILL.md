@@ -170,7 +170,9 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   recursive and `--changed-only` unions changed files from nested git repositories.
 - SvelteKit `$env/static/*` and `$env/dynamic/*` reads are extracted by
   `languages::scan_sveltekit` and merged into JS/TS scans in `code.rs`.
-- Regex language scanners live in `languages.rs` (Python, Go, Rust, C#, PHP, Ruby, Java/Kotlin Spring);
+- Regex language scanners live in `languages/` modules (one file per language: Python,
+  Go, Rust, C#, PHP, Ruby, JVM, SvelteKit); shared helpers (`add_read`, `normalize`,
+  `prefix_window`, `suffix_window`, `hint_for`) live in `languages/mod.rs`;
   `CODE_EXTENSIONS`, `scan_any` and the `may_read_env` prefilter in `code.rs` must
   include any new file extension/marker, and `CACHE_VERSION` must be bumped.
 - Kubernetes manifests are discovered by content (`apiVersion` + `kind:`) and parsed
