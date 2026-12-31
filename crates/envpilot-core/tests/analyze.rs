@@ -1404,3 +1404,36 @@ spec:
             .any(|f| f.path == "k8s/deploy.yaml" && f.kind == "kubernetes")
     );
 }
+
+#[test]
+fn secret_manager_references_are_not_flagged_or_masked() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, ".env.example", "DB_PASSWORD=op://vault/db/password\n");
+    write(root, ".env.local", "DB_PASSWORD=op://vault/db/password\n");
+    write(
+        root,
+        "src/app.ts",
+        "console.log(process.env.DB_PASSWORD);\n",
+    );
+    let result = analyze_project(root);
+    assert!(
+        rules_for(&result, "secret-committed").is_empty(),
+        "{:?}",
+        result.findings
+    );
+    assert!(rules_for(&result, "weak-default").is_empty());
+    let db = result
+        .variables
+        .iter()
+        .find(|v| v.name == "DB_PASSWORD")
+        .unwrap();
+    let example = db
+        .occurrences
+        .iter()
+        .find(|o| o.source == "example")
+        .unwrap();
+    assert_eq!(example.value_state, "reference");
+    assert_eq!(example.value.as_deref(), Some("op://vault/db/password"));
+    assert!(!example.secret);
+}

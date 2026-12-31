@@ -297,6 +297,19 @@ Run `envpilot explain <rule>` for details and `envpilot rules` for the live cata
 `.env.example` can be destructive when usage is indirect (dynamic access, validation
 schemas, Compose bindings). Remove or ignore such keys manually after review.
 
+Secret-manager references in env files (`op://...`, `sops:...`, `vault://...`,
+`doppler://...`, `{{resolve:secretsmanager:...}}`) are treated as references: they
+are not masked, format-validated or reported as committed secrets.
+
+### Kubernetes, PHP, Ruby and Java/Kotlin
+
+Kubernetes workload manifests (Pod/Deployment/StatefulSet/DaemonSet/Job/CronJob)
+are scanned for container `env` entries, including `valueFrom` Secret/ConfigMap
+references. PHP/Laravel (`env()`, `$_ENV`, `$_SERVER`, `getenv()`), Ruby
+(`ENV[]`, `ENV.fetch`) and Java/Kotlin Spring (`@Value("${KEY}")`,
+`System.getenv`, `@ConfigurationProperties`) environment reads are detected without
+extra configuration.
+
 ### Workspaces and monorepos
 
 Run `envpilot check <workspace-root>` from a directory that is not itself a git

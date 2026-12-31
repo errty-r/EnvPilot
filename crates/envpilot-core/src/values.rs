@@ -169,7 +169,32 @@ pub fn looks_like_secret(value: &str) -> bool {
 }
 
 /// True when a concrete value must not be displayed verbatim.
+/// True for values that point at an external secret manager rather than holding
+/// a literal secret (`op://...`, `sops:...`, `vault://...`, `doppler://...`, ...).
+pub fn is_secret_reference(value: &str) -> bool {
+    let v = value.trim();
+    if v.is_empty() {
+        return false;
+    }
+    const PREFIXES: &[&str] = &[
+        "op://",
+        "sops:",
+        "vault://",
+        "doppler://",
+        "keychain:",
+        "aws-ssm://",
+        "arn:aws:secretsmanager:",
+        "{{resolve:secretsmanager:",
+        "{{resolve:ssm:",
+        "{{resolve:secretsmanager:",
+    ];
+    PREFIXES.iter().any(|prefix| v.starts_with(prefix))
+}
+
 pub fn value_is_sensitive(name: &str, value: &str) -> bool {
+    if is_secret_reference(value) {
+        return false;
+    }
     if value.trim().is_empty() {
         return false;
     }
@@ -433,6 +458,16 @@ mod tests {
         assert!(validate(&range, "5").is_ok());
         assert!(validate(&range, "11").is_err());
         assert!(validate(&range, "x").is_err());
+    }
+
+    #[test]
+    fn secret_manager_references_are_not_secrets() {
+        assert!(is_secret_reference("op://vault/item/field"));
+        assert!(is_secret_reference("sops:encrypted"));
+        assert!(is_secret_reference("vault://secret/data/app#token"));
+        assert!(!is_secret_reference("postgres://user:pass@host/db"));
+        assert!(!value_is_sensitive("DB_PASSWORD", "op://vault/db/password"));
+        assert!(!is_secret_reference("plain-value"));
     }
 
     #[test]

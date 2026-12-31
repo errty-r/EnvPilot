@@ -26,8 +26,8 @@ use crate::model::{
 use crate::scanner::{CiAll, ComposeAll, ConfigSources, GitInfo};
 use crate::sources::{Interp, Origin};
 use crate::values::{
-    infer_type, is_placeholder, is_secret_name, is_weak_value, looks_like_secret, mask_secret,
-    validate, value_is_sensitive,
+    infer_type, is_placeholder, is_secret_name, is_secret_reference, is_weak_value,
+    looks_like_secret, mask_secret, validate, value_is_sensitive,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
@@ -73,6 +73,8 @@ fn source_rank(source: &str) -> u8 {
 fn classify_value(value: &str) -> &'static str {
     if value.trim().is_empty() {
         "empty"
+    } else if is_secret_reference(value) {
+        "reference"
     } else if is_placeholder(value) {
         "placeholder"
     } else {
@@ -702,10 +704,12 @@ impl Ctx {
                 let Some(raw_value) = raw else { continue };
                 let trimmed = raw_value.trim();
                 let is_placeholder_value = is_placeholder(raw_value);
+                let is_reference = is_secret_reference(raw_value);
 
                 // invalid-format
                 if !trimmed.is_empty()
                     && !is_placeholder_value
+                    && !is_reference
                     && !raw_value.contains('$')
                     && !raw_value.contains("{{")
                 {
@@ -769,11 +773,12 @@ impl Ctx {
                 // secret-committed
                 let literal_concrete = !trimmed.is_empty()
                     && !is_placeholder_value
+                    && !is_reference
                     && !raw_value.contains('$')
                     && !raw_value.contains("{{");
                 let hardcoded_secret = if occ.source == "example" {
                     // Placeholders are expected in examples; only real-looking tokens are bad.
-                    !is_placeholder_value && looks_like_secret(raw_value)
+                    !is_placeholder_value && !is_reference && looks_like_secret(raw_value)
                 } else if occ.source == "env" {
                     false // handled below with the git view
                 } else {

@@ -200,7 +200,9 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `src/languages.rs` (`os.environ`/`os.getenv`, `os.Getenv`/`os.LookupEnv`,
   `env::var`, `Environment.GetEnvironmentVariable`, Laravel `env()`/`$_ENV`/`getenv`,
   Ruby `ENV[]`/`ENV.fetch`, Java/Kotlin Spring `@Value("${KEY}")`,
-  `System.getenv`, `@ConfigurationProperties`). C# additionally understands
+  `System.getenv`, `@ConfigurationProperties`). Values referencing secret managers
+  (`op://`, `sops:`, `vault://`, `doppler://`, `{{resolve:secretsmanager:...}}`) are
+  `reference` values: never masked, validated or flagged as committed secrets. C# additionally understands
   ASP.NET Core `IConfiguration` (`Configuration["Section:Key"]`, `GetValue<T>`,
   `GetConnectionString`, `GetSection`/`GetRequiredSection`, `.Bind`, `.Get<T>`,
   `Configure<T>(GetSection(...))`): `:` maps to `__`, section prefixes bind every
