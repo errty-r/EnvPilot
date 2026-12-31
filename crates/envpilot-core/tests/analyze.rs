@@ -1437,3 +1437,28 @@ fn secret_manager_references_are_not_flagged_or_masked() {
     assert_eq!(example.value.as_deref(), Some("op://vault/db/password"));
     assert!(!example.secret);
 }
+
+#[test]
+fn scans_sveltekit_env_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, ".env.example", "DATABASE_URL=\nSECRET_TOKEN=\n");
+    write(
+        root,
+        "src/routes/+page.server.ts",
+        "import { DATABASE_URL } from '$env/static/private';\nimport { env } from '$env/dynamic/private';\nconsole.log(DATABASE_URL, env.SECRET_TOKEN);\n",
+    );
+    let result = analyze_project(root);
+    assert!(rules_for(&result, "unused-example").is_empty());
+    let token = result
+        .variables
+        .iter()
+        .find(|v| v.name == "SECRET_TOKEN")
+        .unwrap();
+    assert!(
+        token
+            .reads
+            .iter()
+            .any(|r| r.source == "sveltekit:dynamic/private")
+    );
+}

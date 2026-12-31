@@ -20,7 +20,7 @@ required): a CLI, a full-screen TUI dashboard and the engine binary.
 ## Highlights
 
 - **One source of truth, every source checked** — dotenv files, JS/TS (via `oxc`,
-  including Zod env schemas), Python, Go, Rust, PHP/Laravel, Ruby, Java/Kotlin (Spring),
+  including Zod env schemas and SvelteKit `$env/static|dynamic`), Python, Go, Rust, PHP/Laravel, Ruby, Java/Kotlin (Spring),
 C#/ASP.NET Core `IConfiguration`,
   Dockerfiles, Docker Compose, GitHub Actions and GitLab CI.
 - **Workspace-aware** — discovers nested projects, Compose files and CI inside

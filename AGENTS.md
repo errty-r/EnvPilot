@@ -193,7 +193,9 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `check --changed-only` unions changes from nested repositories. Fixes pick the
   nearest nested example/local env file instead of always the root one.
 - Code scanning (`src/code.rs`) parses JS/TS with `oxc` only files whose content
-  contains an env marker (cheap prefilter). Zod env schemas (`z.object` /
+  contains an env marker (cheap prefilter). SvelteKit `$env/static/*` imports and
+  `$env/dynamic/*` object reads are extracted in `languages::scan_sveltekit` and
+  merged into JS/TS results. Zod env schemas (`z.object` /
   `z.strictObject` / `z.looseObject` in env/config-oriented files or variables)
   count their SCREAMING_SNAKE keys as reads with `.optional()`/`.default()` marking
   optional reads. Python, Go, Rust, C#, PHP and Ruby are scanned by focused regex scanners in

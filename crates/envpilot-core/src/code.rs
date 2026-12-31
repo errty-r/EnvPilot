@@ -505,6 +505,13 @@ pub fn scan_file(file: &str, source_text: &str, source_type: SourceType) -> Code
     };
     visitor.visit_program(&ret.program);
     let mut reads = visitor.reads;
+    if source_text.contains("$env/") {
+        let svelte = languages::scan_sveltekit(file, source_text);
+        reads.extend(svelte.reads);
+        for (name, hint) in svelte.hints {
+            visitor.hints.entry(name).or_insert(hint);
+        }
+    }
     reads.sort_by(|a, b| {
         a.file
             .cmp(&b.file)
@@ -556,6 +563,7 @@ pub fn may_read_env(content: &str) -> bool {
         "process.env",
         "process?.env",
         "import.meta.env",
+        "$env/",
         "Bun.env",
         "Deno.env",
         "process[\"env\"]",

@@ -166,6 +166,8 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   fixes for `.env.example` keys.
 - Workspace roots that are not git repositories are supported: config discovery is
   recursive and `--changed-only` unions changed files from nested git repositories.
+- SvelteKit `$env/static/*` and `$env/dynamic/*` reads are extracted by
+  `languages::scan_sveltekit` and merged into JS/TS scans in `code.rs`.
 - Regex language scanners live in `languages.rs` (Python, Go, Rust, C#, PHP, Ruby, Java/Kotlin Spring);
   `CODE_EXTENSIONS`, `scan_any` and the `may_read_env` prefilter in `code.rs` must
   include any new file extension/marker, and `CACHE_VERSION` must be bumped.
