@@ -79,6 +79,34 @@ pub struct ConfigError {
     pub message: String,
 }
 
+/// Matching for `ignore` entries: `*` matches any sequence, `?` matches one character.
+fn glob_match(pattern: &str, value: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let value: Vec<char> = value.chars().collect();
+    let (mut p, mut v) = (0usize, 0usize);
+    let (mut star, mut backtrack) = (None, 0usize);
+    while v < value.len() {
+        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == value[v]) {
+            p += 1;
+            v += 1;
+        } else if p < pattern.len() && pattern[p] == '*' {
+            star = Some(p);
+            p += 1;
+            backtrack = v;
+        } else if let Some(star_index) = star {
+            p = star_index + 1;
+            backtrack += 1;
+            v = backtrack;
+        } else {
+            return false;
+        }
+    }
+    while p < pattern.len() && pattern[p] == '*' {
+        p += 1;
+    }
+    p == pattern.len()
+}
+
 impl Config {
     /// Loads project configuration. `envpilot.toml` takes precedence over the
     /// legacy `envpilot.json`; when neither exists, defaults are returned.
@@ -134,10 +162,19 @@ impl Config {
     }
 
     pub fn is_ignored(&self, rule: &str, variable: Option<&str>) -> bool {
-        let with_var = variable.map(|v| format!("{rule}:{v}"));
-        self.ignore
-            .iter()
-            .any(|entry| entry == rule || with_var.as_deref() == Some(entry.as_str()))
+        self.ignore.iter().any(|entry| {
+            let entry = entry.trim();
+            if entry.is_empty() {
+                return false;
+            }
+            match entry.split_once(':') {
+                Some((pattern, variable_pattern)) => {
+                    let Some(name) = variable else { return false };
+                    glob_match(pattern, rule) && glob_match(variable_pattern, name)
+                }
+                None => glob_match(entry, rule),
+            }
+        })
     }
 
     pub fn severity_for(&self, rule: &str, default: Severity) -> Severity {
@@ -177,6 +214,29 @@ mod tests {
         assert!(cfg.is_ignored("unused-example", Some("BAR")));
         assert!(!cfg.is_ignored("unused-example", Some("FOO")));
         assert!(!cfg.is_ignored("unused-example", None));
+    }
+
+    #[test]
+    fn ignores_entries_with_glob_patterns() {
+        let cfg: Config = toml::from_str(
+            r#"
+              ignore = [
+                "unused-example:LEGACY_*",
+                "missing-ci:STRIPE_KE?",
+                "dynamic-access",
+                "*:DEBUG_*",
+              ]
+            "#,
+        )
+        .unwrap();
+        assert!(cfg.is_ignored("unused-example", Some("LEGACY_TOKEN")));
+        assert!(!cfg.is_ignored("unused-example", Some("TOKEN")));
+        assert!(cfg.is_ignored("missing-ci", Some("STRIPE_KEY")));
+        assert!(!cfg.is_ignored("missing-ci", Some("STRIPE_KEY_ID")));
+        assert!(cfg.is_ignored("dynamic-access", None));
+        assert!(cfg.is_ignored("dynamic-access", Some("X")));
+        assert!(cfg.is_ignored("any-rule", Some("DEBUG_MODE")));
+        assert!(!cfg.is_ignored("any-rule", Some("MODE")));
     }
 
     #[test]

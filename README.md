@@ -196,7 +196,8 @@ All keys are optional; legacy `envpilot.json` is still read when no TOML exists.
 # Variables that must be set in local env files.
 required = ["DATABASE_URL"]
 
-# Suppress by rule ("unused-example") or rule + variable ("missing-ci:OPTIONAL").
+# Suppress by rule ("unused-example"), rule + variable ("missing-ci:OPTIONAL")
+# or glob patterns ("unused-example:LEGACY_*", "*:DEBUG_*").
 ignore = ["missing-ci:OPTIONAL"]
 
 # Paths excluded from code scanning and config discovery, relative to the root.
