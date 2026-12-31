@@ -168,7 +168,6 @@ pub fn looks_like_secret(value: &str) -> bool {
     false
 }
 
-/// True when a concrete value must not be displayed verbatim.
 /// True for values that point at an external secret manager rather than holding
 /// a literal secret (`op://...`, `sops:...`, `vault://...`, `doppler://...`, ...).
 pub fn is_secret_reference(value: &str) -> bool {
@@ -186,11 +185,11 @@ pub fn is_secret_reference(value: &str) -> bool {
         "arn:aws:secretsmanager:",
         "{{resolve:secretsmanager:",
         "{{resolve:ssm:",
-        "{{resolve:secretsmanager:",
     ];
     PREFIXES.iter().any(|prefix| v.starts_with(prefix))
 }
 
+/// True when a concrete value must not be displayed verbatim.
 pub fn value_is_sensitive(name: &str, value: &str) -> bool {
     if is_secret_reference(value) {
         return false;
@@ -466,6 +465,10 @@ mod tests {
         assert!(is_secret_reference("sops:encrypted"));
         assert!(is_secret_reference("vault://secret/data/app#token"));
         assert!(!is_secret_reference("postgres://user:pass@host/db"));
+        assert!(is_secret_reference(
+            "{{resolve:secretsmanager:prod/db:password}}"
+        ));
+        assert!(is_secret_reference("{{resolve:ssm:/app/token}}"));
         assert!(!value_is_sensitive("DB_PASSWORD", "op://vault/db/password"));
         assert!(!is_secret_reference("plain-value"));
     }

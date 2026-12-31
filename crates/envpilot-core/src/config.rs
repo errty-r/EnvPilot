@@ -7,7 +7,7 @@ pub const CONFIG_FILE_TOML: &str = "envpilot.toml";
 pub const CONFIG_FILE_JSON: &str = "envpilot.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum TypeSpec {
     Simple(String),
     Enum {
@@ -278,6 +278,23 @@ mod tests {
         )
         .unwrap();
         assert!(bad_range.validate(CONFIG_FILE_TOML).is_err());
+        let typo: Result<Config, _> = toml::from_str(
+            r#"
+              [types]
+              WORKERS = { min = 1, maax = 5 }
+            "#,
+        );
+        assert!(typo.is_err(), "unknown type options must be rejected");
+        let typo_table: Result<Config, _> = toml::from_str(
+            r#"
+              [types]
+              SLUG = { regexx = "^[a-z]+$" }
+            "#,
+        );
+        assert!(
+            typo_table.is_err(),
+            "misspelled type tables must be rejected"
+        );
     }
 
     #[test]
