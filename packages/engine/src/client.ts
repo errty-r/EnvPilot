@@ -304,3 +304,18 @@ export async function generateExampleOnce(
     client.close();
   }
 }
+
+/** One-shot ignore-list update helper. */
+export async function ignoreRuleOnce(
+  root: string,
+  rule: string,
+  variable?: string,
+): Promise<IgnoreResult> {
+  const client = new EngineClient();
+  try {
+    await client.initialize();
+    return await client.ignoreRule(root, rule, variable);
+  } finally {
+    client.close();
+  }
+}

@@ -7,6 +7,7 @@ export {
   diffEnvOnce,
   doctorOnce,
   generateExampleOnce,
+  ignoreRuleOnce,
   rulesOnce,
   syncEnvOnce,
 } from "./client";

@@ -103,6 +103,29 @@ describe("envpilot CLI", () => {
     expect(res.code).toBe(1); // other non-safe fixes and findings remain
   });
 
+  test("ignore appends an entry to envpilot.toml and suppresses the finding", async () => {
+    const temp = copyFixture();
+    const res = await run(["ignore", "invalid-format:PORT", temp, "--json"]);
+    expect(res.code).toBe(0);
+    const parsed = JSON.parse(res.stdout);
+    expect(parsed.added).toBe(true);
+    expect(parsed.entry).toBe("invalid-format:PORT");
+    expect(parsed.file).toBe("envpilot.toml");
+    expect(readFileSync(join(temp, "envpilot.toml"), "utf8")).toContain("invalid-format:PORT");
+    const check = await run(["check", temp, "--format", "json", "--fail-on", "never"]);
+    expect(JSON.parse(check.stdout).summary.errors).toBe(0);
+    const again = await run(["ignore", "invalid-format:PORT", temp, "--json"]);
+    expect(JSON.parse(again.stdout).added).toBe(false);
+  });
+
+  test("ignore rejects unknown rule ids", async () => {
+    const temp = copyFixture();
+    const res = await run(["ignore", "not-a-rule", temp]);
+    expect(res.code).toBe(2);
+    expect(res.stderr).toContain("unknown rule");
+    expect(existsSync(join(temp, "envpilot.toml"))).toBe(false);
+  });
+
   test("init creates envpilot.toml and refuses to overwrite", async () => {
     const temp = copyFixture();
     const first = await run(["init", temp]);

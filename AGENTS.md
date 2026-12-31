@@ -167,6 +167,8 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   files changed since `<ref>` plus untracked files (fileless project-level findings
   stay visible); `--baseline <file>`/`--update-baseline` stores line-independent
   `{version:1, findings:[...]}` fingerprints and suppresses matching counts.
+  `ignore <rule[:VARIABLE]> [path]` adds a project ignore entry through the engine's
+  `rule.ignore` handler (atomic TOML/JSON edit, comments preserved);
   `init --hook [--force]` installs `.git/hooks/pre-commit` running
   `envpilot check --changed-only --fail-on warning .`; `config validate` reports
   `config-error` findings from the engine; `sync` previews by default and appends

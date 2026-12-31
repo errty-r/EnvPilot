@@ -8,6 +8,7 @@ import { registerDiffCommand } from "./commands/diff";
 import { registerDoctorCommand } from "./commands/doctor";
 import { registerExplainCommand } from "./commands/explain";
 import { registerGenerateCommand } from "./commands/generate";
+import { registerIgnoreCommand } from "./commands/ignore";
 import { registerFixCommand } from "./commands/fix";
 import { registerInitCommand } from "./commands/init";
 import { registerRulesCommand } from "./commands/rules";
@@ -31,6 +32,7 @@ export function createProgram(): Command {
   registerSyncCommand(program);
   registerRulesCommand(program);
   registerExplainCommand(program);
+  registerIgnoreCommand(program);
   registerInitCommand(program);
   registerTuiCommand(program);
   registerConfigCommand(program);
