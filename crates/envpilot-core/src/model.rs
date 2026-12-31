@@ -121,6 +121,8 @@ pub struct Presence {
     pub code: bool,
     #[serde(default)]
     pub dockerfile: bool,
+    #[serde(default)]
+    pub kubernetes: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

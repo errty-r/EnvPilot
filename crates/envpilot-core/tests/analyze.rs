@@ -64,6 +64,7 @@ console.log(port, api, db, env, missing);
             compose: false,
             code: true,
             dockerfile: false,
+            kubernetes: false,
         }
     );
     assert_eq!(port.value_type, Some(envpilot_core::model::ValueType::Port));
@@ -1343,5 +1344,63 @@ fn scans_java_and_kotlin_spring_reads() {
     assert_eq!(
         workers.value_type,
         Some(envpilot_core::model::ValueType::Int)
+    );
+}
+
+#[test]
+fn scans_kubernetes_workload_env_declarations() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        ".env.example",
+        "DATABASE_URL=postgres://localhost/app\nAPI_TOKEN=\n",
+    );
+    write(
+        root,
+        "k8s/deploy.yaml",
+        r#"apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  template:
+    spec:
+      containers:
+        - name: app
+          env:
+            - name: DATABASE_URL
+              value: postgres://db/app
+            - name: API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: token
+"#,
+    );
+    let result = analyze_project(root);
+    assert!(rules_for(&result, "unused-example").is_empty());
+    let db = result
+        .variables
+        .iter()
+        .find(|v| v.name == "DATABASE_URL")
+        .unwrap();
+    assert!(db.presence.kubernetes);
+    let token = result
+        .variables
+        .iter()
+        .find(|v| v.name == "API_TOKEN")
+        .unwrap();
+    let k8s = token
+        .occurrences
+        .iter()
+        .find(|o| o.source == "kubernetes")
+        .unwrap();
+    assert_eq!(k8s.value_state, "reference");
+    assert!(
+        result
+            .files
+            .iter()
+            .any(|f| f.path == "k8s/deploy.yaml" && f.kind == "kubernetes")
     );
 }

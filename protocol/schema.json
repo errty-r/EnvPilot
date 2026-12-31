@@ -81,7 +81,7 @@
         "file": { "type": "string" },
         "line": { "type": "integer", "minimum": 1 },
         "column": { "type": "integer", "minimum": 1 },
-        "source": { "enum": ["example", "env", "compose", "dockerfile", "github", "gitlab"] },
+        "source": { "enum": ["example", "env", "compose", "dockerfile", "kubernetes", "github", "gitlab"] },
         "envFile": { "enum": ["example", "local"] },
         "value": { "type": "string", "description": "Masked with asterisks when the value is sensitive." },
         "valueState": { "enum": ["value", "empty", "placeholder", "unset", "reference"] },
@@ -99,7 +99,8 @@
         "ci": { "type": "boolean" },
         "compose": { "type": "boolean" },
         "code": { "type": "boolean" },
-        "dockerfile": { "type": "boolean" }
+        "dockerfile": { "type": "boolean" },
+        "kubernetes": { "type": "boolean" }
       },
       "additionalProperties": false
     },
@@ -186,7 +187,7 @@
       "required": ["path", "kind", "gitIgnored", "gitTracked"],
       "properties": {
         "path": { "type": "string" },
-        "kind": { "enum": ["dotenv-example", "dotenv-local", "compose", "dockerfile", "github-workflow", "gitlab-ci"] },
+        "kind": { "enum": ["dotenv-example", "dotenv-local", "compose", "dockerfile", "kubernetes", "github-workflow", "gitlab-ci"] },
         "gitIgnored": { "type": "boolean" },
         "gitTracked": { "type": ["boolean", "null"] }
       },

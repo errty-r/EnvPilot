@@ -8,6 +8,7 @@ pub mod dotenv;
 pub mod envfiles;
 pub mod fix;
 pub mod generate;
+pub mod k8s;
 pub mod languages;
 pub mod model;
 pub mod rules;
@@ -664,6 +665,7 @@ impl Ctx {
             let used = acc.report.presence.code
                 || acc.report.presence.compose
                 || acc.report.presence.dockerfile
+                || acc.report.presence.kubernetes
                 || self.interp_vars.contains(&name)
                 || self.ci.usages.contains(&name)
                 || self.ci.run_env.contains(&name)
@@ -1041,6 +1043,43 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         }
     }
 
+    // Kubernetes workload env declarations.
+    for src in &sources.kubernetes {
+        for d in k8s::scan(&src.rel, &src.content) {
+            let raw = d.value.clone();
+            let value_state = match &raw {
+                None => "unset",
+                Some(v) if v.trim().is_empty() => "empty",
+                Some(v) => classify_value(v),
+            };
+            let secret = raw
+                .as_deref()
+                .is_some_and(|v| value_is_sensitive(&d.var, v) || looks_like_secret(v));
+            let shown = raw
+                .clone()
+                .map(|v| if secret { mask_secret(&v) } else { v });
+            let occ = Occurrence {
+                file: d.file.clone(),
+                line: d.line,
+                column: d.column,
+                source: Origin::Kubernetes.as_str().to_string(),
+                env_file: None,
+                value: shown,
+                value_state: if d.reference {
+                    "reference"
+                } else {
+                    value_state
+                }
+                .to_string(),
+                secret,
+                service: d.service.clone(),
+            };
+            let acc = new_acc(&mut vars, &d.var);
+            acc.report.presence.kubernetes = true;
+            acc.items.push((occ, raw));
+        }
+    }
+
     // Compose interpolation references (usage, not declaration).
     let mut interp_vars: BTreeSet<String> = BTreeSet::new();
     let mut interp_required: BTreeSet<String> = BTreeSet::new();
@@ -1324,6 +1363,9 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
     }
     for src in &ctx.sources.dockerfiles {
         files.push(mk_file(&src.rel, "dockerfile", &ctx.git));
+    }
+    for src in &ctx.sources.kubernetes {
+        files.push(mk_file(&src.rel, "kubernetes", &ctx.git));
     }
     for src in &ctx.sources.github {
         files.push(mk_file(&src.rel, "github-workflow", &ctx.git));

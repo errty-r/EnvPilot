@@ -201,6 +201,7 @@ pub struct ConfigSources {
     pub dockerfiles: Vec<YamlSource>,
     pub github: Vec<YamlSource>,
     pub gitlab: Vec<YamlSource>,
+    pub kubernetes: Vec<YamlSource>,
 }
 
 fn dotenv_role(name: &str) -> Option<&'static str> {
@@ -420,6 +421,12 @@ pub fn discover_config_sources(root: &Path, config: &Config) -> ConfigSources {
             if let Some(content) = read_text(&path) {
                 out.gitlab.push(YamlSource { rel, content });
             }
+        } else if (name.ends_with(".yml") || name.ends_with(".yaml")) && !is_github_workflow(&rel) {
+            if let Some(content) = read_text(&path) {
+                if content.contains("apiVersion") && content.contains("kind:") {
+                    out.kubernetes.push(YamlSource { rel, content });
+                }
+            }
         }
     }
 
@@ -440,6 +447,7 @@ pub fn discover_config_sources(root: &Path, config: &Config) -> ConfigSources {
     out.github.sort_by(|a, b| a.rel.cmp(&b.rel));
     out.gitlab.sort_by(|a, b| a.rel.cmp(&b.rel));
     out.dockerfiles.sort_by(|a, b| a.rel.cmp(&b.rel));
+    out.kubernetes.sort_by(|a, b| a.rel.cmp(&b.rel));
     out
 }
 

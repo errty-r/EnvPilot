@@ -233,6 +233,8 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `~/.cache/envpilot/<hash>/code-cache.json`; bump `CACHE_VERSION` when extraction
   changes.
 - Other sources: Dockerfiles (`src/dockerfile.rs`, `ARG`/`ENV`, presence.dockerfile),
+  Kubernetes workload manifests (`src/k8s.rs`, multi-document YAML, container `env`
+  literal and `valueFrom` references, presence.kubernetes),
   GitHub `on.workflow_call.secrets` (CI-provided), GitLab `include: local`
   followed recursively in `scanner::scan_ci_sources`. `public-secret` flags
   secret-like variables with client prefixes (`VITE_`, `NEXT_PUBLIC_`, `REACT_APP_`,

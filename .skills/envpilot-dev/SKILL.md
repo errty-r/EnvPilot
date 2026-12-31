@@ -169,6 +169,9 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
 - Regex language scanners live in `languages.rs` (Python, Go, Rust, C#, PHP, Ruby, Java/Kotlin Spring);
   `CODE_EXTENSIONS`, `scan_any` and the `may_read_env` prefilter in `code.rs` must
   include any new file extension/marker, and `CACHE_VERSION` must be bumped.
+- Kubernetes manifests are discovered by content (`apiVersion` + `kind:`) and parsed
+  with `yaml::parse_all` in `src/k8s.rs`; YAML parse errors in workload files are
+  ignored (Helm/Kustomize templates). They set `presence.kubernetes`.
 - Code extraction changes require bumping `CACHE_VERSION` in `scanner.rs`; C#
   `IConfiguration` sections/unknown sections and the C# constants hash are cached
   too. `appsettings*.json`, `.csproj` library variables and commented `.env.example`

@@ -50,6 +50,7 @@ describe("engine binary", () => {
       compose: false,
       code: true,
       dockerfile: false,
+      kubernetes: false,
     });
     expect(result.fixes.map((f) => f.rule).toSorted()).toEqual([
       "missing-example",

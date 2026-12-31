@@ -9,6 +9,7 @@ pub enum Origin {
     Github,
     Gitlab,
     Dockerfile,
+    Kubernetes,
 }
 
 impl Origin {
@@ -20,6 +21,7 @@ impl Origin {
             Origin::Github => "github",
             Origin::Gitlab => "gitlab",
             Origin::Dockerfile => "dockerfile",
+            Origin::Kubernetes => "kubernetes",
         }
     }
 

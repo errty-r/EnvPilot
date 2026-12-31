@@ -50,6 +50,7 @@ export interface Presence {
   compose: boolean;
   code: boolean;
   dockerfile?: boolean;
+  kubernetes?: boolean;
 }
 
 export interface VariableReport {

@@ -230,6 +230,29 @@ pub fn parse(source: &str) -> Result<Option<YNode>, YamlError> {
     }
 }
 
+/// Parses all YAML documents in `source` (separated by `---`).
+pub fn parse_all(source: &str) -> Result<Vec<YNode>, YamlError> {
+    let mut parser = Parser::new_from_str(source);
+    let mut peeked: Option<(Event, Marker)> = None;
+    let mut anchors = std::collections::HashMap::new();
+    let mut docs = Vec::new();
+    loop {
+        let ev = next_event(&mut parser, &mut peeked)?;
+        match ev.0 {
+            Event::StreamStart | Event::DocumentStart | Event::DocumentEnd | Event::Nothing => {
+                continue;
+            }
+            Event::StreamEnd => return Ok(docs),
+            _ => {
+                let doc = build_node(&mut parser, ev, &mut peeked, &mut anchors)?;
+                docs.push(doc);
+            }
+        }
+    }
+}
+
+/// Convenience for parsing a whole file where YAML errors must not abort the analysis.
+
 /// Convenience for parsing a whole file where YAML errors must not abort the analysis.
 pub fn parse_lenient(source: &str) -> Result<Option<YNode>, YamlError> {
     parse(source)
@@ -267,5 +290,17 @@ mod tests {
     fn reports_errors_with_position() {
         let err = parse("a: [1, 2\n").unwrap_err();
         assert!(err.line >= 1);
+    }
+
+    #[test]
+    fn parses_multiple_documents_with_positions() {
+        let docs = parse_all(
+            "apiVersion: v1\nkind: ConfigMap\n---\napiVersion: apps/v1\nkind: Deployment\n",
+        )
+        .unwrap();
+        assert_eq!(docs.len(), 2);
+        assert_eq!(docs[0].get("kind").unwrap().scalar(), Some("ConfigMap"));
+        assert_eq!(docs[1].get("kind").unwrap().scalar(), Some("Deployment"));
+        assert_eq!(docs[1].get("kind").unwrap().line, 5);
     }
 }
