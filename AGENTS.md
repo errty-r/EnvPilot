@@ -157,10 +157,16 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 
 ## How the pieces fit
 
-- `core`: `analyze_project(root) -> AnalysisResult` in `src/lib.rs`. Config loading
+- `core`: `analyze_project(root) -> AnalysisResult` in `src/analysis/mod.rs`
+  (`src/lib.rs` only declares modules and re-exports the public API). Config loading
   is `Config::load(root)` in `src/config.rs` (TOML first, JSON fallback).
-- Rules are applied inside `Ctx::run_rules` (`src/lib.rs`). Each finding goes through
-  `Ctx::push`, which applies `ignore` and `severity` overrides from config.
+- Analysis context (`Acc`, `Ctx`, occurrence helpers) lives in `src/analysis/ctx.rs`;
+  rules run through `Ctx::run_rules` in `src/analysis/rules/mod.rs` and are split by
+  concern: `sources.rs` (syntax/duplicates/dynamic), `security.rs` (public secrets),
+  `env.rs` (compose/example/local/required/unused/per-occurrence) and `ci.rs`
+  (missing-ci/debug). Each finding goes through `Ctx::push`, which applies `ignore`
+  and `severity` overrides from config; source declarations share `record_decl` in
+  `analysis/mod.rs`.
 - Fixes are generated in `src/fix.rs` from finding rules and attached via `fix_id`.
   `unused-example` deliberately has **no** automatic fix: removing a key from
   `.env.example` is destructive and can delete variables used indirectly

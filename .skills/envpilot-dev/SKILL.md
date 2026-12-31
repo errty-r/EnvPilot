@@ -170,6 +170,9 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   recursive and `--changed-only` unions changed files from nested git repositories.
 - SvelteKit `$env/static/*` and `$env/dynamic/*` reads are extracted by
   `languages::scan_sveltekit` and merged into JS/TS scans in `code.rs`.
+- Core analysis is split into `analysis/mod.rs` (`analyze_project` + occurrence
+  building), `analysis/ctx.rs` (`Acc`/`Ctx`/helpers) and `analysis/rules/{mod,sources,
+  security,env,ci}.rs`; `lib.rs` is just module declarations + re-exports.
 - Regex language scanners live in `languages/` modules (one file per language: Python,
   Go, Rust, C#, PHP, Ruby, JVM, SvelteKit); shared helpers (`add_read`, `normalize`,
   `prefix_window`, `suffix_window`, `hint_for`) live in `languages/mod.rs`;
