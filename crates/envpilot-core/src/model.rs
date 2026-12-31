@@ -46,6 +46,8 @@ pub enum ValueType {
     Bool,
     Email,
     Enum(Vec<String>),
+    Regex(String),
+    Range { min: Option<i64>, max: Option<i64> },
 }
 
 impl ValueType {
@@ -58,6 +60,13 @@ impl ValueType {
             ValueType::Bool => "bool".into(),
             ValueType::Email => "email".into(),
             ValueType::Enum(values) => format!("enum({})", values.join("|")),
+            ValueType::Regex(pattern) => format!("regex({pattern})"),
+            ValueType::Range { min, max } => match (min, max) {
+                (Some(min), Some(max)) => format!("range({min}..={max})"),
+                (Some(min), None) => format!("range(>={min})"),
+                (None, Some(max)) => format!("range(<={max})"),
+                (None, None) => "int".into(),
+            },
         }
     }
 }

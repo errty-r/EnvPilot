@@ -5,7 +5,16 @@
 
 export type Severity = "error" | "warning" | "info";
 
-export type ValueType = "string" | "int" | "port" | "url" | "bool" | "email" | { enum: string[] };
+export type ValueType =
+  | "string"
+  | "int"
+  | "port"
+  | "url"
+  | "bool"
+  | "email"
+  | { enum: string[] }
+  | { regex: string }
+  | { range: { min: number | null; max: number | null } };
 
 export interface ReadRef {
   file: string;
@@ -128,7 +137,13 @@ export interface InitializeResult {
 export function formatValueType(valueType: ValueType | null): string {
   if (valueType === null) return "string";
   if (typeof valueType === "string") return valueType;
-  return `enum(${valueType.enum.join(" | ")})`;
+  if ("enum" in valueType) return `enum(${valueType.enum.join(" | ")})`;
+  if ("regex" in valueType) return `regex(/${valueType.regex}/)`;
+  const { min, max } = valueType.range;
+  if (min !== null && max !== null) return `range(${min}..=${max})`;
+  if (min !== null) return `range(>=${min})`;
+  if (max !== null) return `range(<=${max})`;
+  return "int";
 }
 
 export function severityRank(severity: Severity): number {

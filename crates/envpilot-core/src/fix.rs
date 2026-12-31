@@ -164,6 +164,8 @@ fn local_default(
                     return (first.clone(), false);
                 }
             }
+            Regex(_) => {}
+            Range { min, .. } => return (min.unwrap_or(0).to_string(), min.is_some()),
         }
     }
     (String::new(), true)

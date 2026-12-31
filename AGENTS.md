@@ -95,8 +95,10 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 - **Project analysis config**: `envpilot.toml` in the project root (`required`,
   `ignore`, `exclude`, `projects`, `compose`, `ci_required`, `local_optional`,
   `extra_variables`, `[types]`, `[severity]`, `[section_aliases]`,
-  `[variable_aliases]`). The legacy `envpilot.json` is still read when no TOML
-  exists; `envpilot init` scaffolds the TOML template.
+  `[variable_aliases]`). `ignore` accepts `*`/`?` globs in rule/variable parts
+  (`unused-example:LEGACY_*`, `*:DEBUG_*`); `[types]` supports `{ enum = [...] }`,
+  `{ regex = "..." }` and `{ min = ..., max = ... }`. The legacy `envpilot.json` is
+  still read when no TOML exists; `envpilot init` scaffolds the TOML template.
 - **User app config**: `$ENVPILOT_CONFIG`, else
   `$XDG_CONFIG_HOME/envpilot/config.toml`, else `~/.config/envpilot/config.toml`.
   Holds `[ui] theme = "system" | <theme-id>`, `background = true | false` and

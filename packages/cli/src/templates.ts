@@ -24,7 +24,8 @@ ci_required = []
 local_optional = []
 extra_variables = []
 
-# Value types: "string", "int", "port", "url", "bool", "email", or an enum table:
+# Value types: "string", "int", "port", "url", "bool", "email", an enum table,
+# a regex table ({ regex = "^[a-z0-9-]+$" }) or a range table ({ min = 1, max = 32 }):
 # [types.NODE_ENV]
 # enum = ["development", "test", "production"]
 [types]

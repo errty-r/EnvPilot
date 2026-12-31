@@ -338,6 +338,34 @@ pub fn validate(vt: &ValueType, value: &str) -> Result<(), String> {
                 Err(format!("expected one of: {}", values.join(", ")))
             }
         }
+        ValueType::Regex(pattern) => {
+            let re = regex::Regex::new(pattern)
+                .map_err(|e| format!("invalid regex `{pattern}` in configuration: {e}"))?;
+            if re.is_match(v) {
+                Ok(())
+            } else {
+                Err(format!("expected a value matching /{pattern}/"))
+            }
+        }
+        ValueType::Range { min, max } => {
+            let number = v
+                .parse::<i64>()
+                .map_err(|_| "expected an integer".to_string())?;
+            let min_ok = min.map(|min| number >= min).unwrap_or(true);
+            let max_ok = max.map(|max| number <= max).unwrap_or(true);
+            if min_ok && max_ok {
+                Ok(())
+            } else {
+                Err(match (min, max) {
+                    (Some(min), Some(max)) => {
+                        format!("expected an integer between {min} and {max}")
+                    }
+                    (Some(min), None) => format!("expected an integer >= {min}"),
+                    (None, Some(max)) => format!("expected an integer <= {max}"),
+                    (None, None) => "expected an integer".to_string(),
+                })
+            }
+        }
     }
 }
 
@@ -395,6 +423,16 @@ mod tests {
         assert!(validate(&ValueType::Bool, "yes").is_err());
         assert!(validate(&ValueType::Url, "http://localhost:3000").is_ok());
         assert!(validate(&ValueType::Url, "localhost:3000").is_err());
+        let regex = ValueType::Regex("^[a-z]+$".into());
+        assert!(validate(&regex, "abc").is_ok());
+        assert!(validate(&regex, "ABC").is_err());
+        let range = ValueType::Range {
+            min: Some(1),
+            max: Some(10),
+        };
+        assert!(validate(&range, "5").is_ok());
+        assert!(validate(&range, "11").is_err());
+        assert!(validate(&range, "x").is_err());
     }
 
     #[test]

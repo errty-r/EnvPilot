@@ -27,6 +27,24 @@
           "required": ["enum"],
           "properties": { "enum": { "type": "array", "items": { "type": "string" }, "minItems": 1 } },
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["regex"],
+          "properties": { "regex": { "type": "string", "minLength": 1 } },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["range"],
+          "properties": {
+            "range": {
+              "type": "object",
+              "properties": { "min": { "type": ["integer", "null"] }, "max": { "type": ["integer", "null"] } },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
         }
       ]
     },

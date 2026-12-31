@@ -1221,3 +1221,34 @@ jobs:
         result.findings
     );
 }
+
+#[test]
+fn validates_custom_regex_and_range_types_from_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, ".env.example", "SLUG=good-slug\nWORKERS=5\n");
+    write(
+        root,
+        "envpilot.toml",
+        "[types]\nSLUG = { regex = \"^[a-z0-9-]+$\" }\nWORKERS = { min = 1, max = 32 }\n",
+    );
+    let result = analyze_project(root);
+    assert!(
+        !rules_for(&result, "invalid-format")
+            .iter()
+            .any(|f| f.variable.as_deref() == Some("SLUG"))
+    );
+    assert!(
+        !rules_for(&result, "invalid-format")
+            .iter()
+            .any(|f| f.variable.as_deref() == Some("WORKERS"))
+    );
+
+    write(root, ".env.example", "SLUG=BAD SLUG\nWORKERS=99\n");
+    let result = analyze_project(root);
+    let invalid: Vec<&str> = rules_for(&result, "invalid-format")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert_eq!(invalid, vec!["SLUG", "WORKERS"]);
+}

@@ -216,6 +216,8 @@ extra_variables = ["CUSTOM_LIB_KEY"]
 PORT = "port"                 # string | int | port | url | bool | email
 API_URL = "url"
 NODE_ENV = { enum = ["development", "test", "production"] }
+SLUG = { regex = "^[a-z0-9-]+$" }
+WORKERS = { min = 1, max = 32 }
 
 [severity]
 missing-ci = "info"           # error | warning | info

@@ -171,6 +171,8 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   alternatives are general mechanisms; project specifics belong in `envpilot.toml`
   (`projects`, `compose`, `ci_required`, `local_optional`, `extra_variables`,
   `[section_aliases]`, `[variable_aliases]`), never hard-coded in envpilot.
+  `ignore` accepts `*`/`?` globs; `[types]` supports `{ regex = "..." }` and
+  `{ min = ..., max = ... }` in addition to simple types and `{ enum = [...] }`.
 - `missing-ci` is scoped to CI processes: `ci::scan_github` parses workflow `run:`
   scripts for runtime/test commands and inline `KEY=value`/`export` assignments;
   test-only files are excluded from `required_ci_vars`; runner/test-runner managed

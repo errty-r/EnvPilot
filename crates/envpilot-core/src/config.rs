@@ -14,6 +14,13 @@ pub enum TypeSpec {
         #[serde(rename = "enum")]
         values: Vec<String>,
     },
+    Regex {
+        regex: String,
+    },
+    Range {
+        min: Option<i64>,
+        max: Option<i64>,
+    },
 }
 
 impl TypeSpec {
@@ -27,10 +34,28 @@ impl TypeSpec {
                 "bool" => Ok(ValueType::Bool),
                 "email" => Ok(ValueType::Email),
                 other => Err(format!(
-                    "unknown type `{other}` (expected string, int, port, url, bool, email or {{\"enum\": [...]}})"
+                    "unknown type `{other}` (expected string, int, port, url, bool, email, {{\"enum\": [...]}}, {{\"regex\": \"...\"}} or {{\"min\": ..., \"max\": ...}})"
                 )),
             },
             TypeSpec::Enum { values } => Ok(ValueType::Enum(values.clone())),
+            TypeSpec::Regex { regex } => {
+                regex::Regex::new(regex).map_err(|e| format!("invalid regex `{regex}`: {e}"))?;
+                Ok(ValueType::Regex(regex.clone()))
+            }
+            TypeSpec::Range { min, max } => {
+                if min.is_none() && max.is_none() {
+                    return Err("range requires `min` and/or `max`".into());
+                }
+                if let (Some(min), Some(max)) = (min, max) {
+                    if min > max {
+                        return Err(format!("range `min` ({min}) is greater than `max` ({max})"));
+                    }
+                }
+                Ok(ValueType::Range {
+                    min: *min,
+                    max: *max,
+                })
+            }
         }
     }
 }
@@ -217,6 +242,45 @@ mod tests {
     }
 
     #[test]
+    fn validates_regex_and_range_types() {
+        let cfg: Config = toml::from_str(
+            r#"
+              [types]
+              SLUG = { regex = "^[a-z0-9-]+$" }
+              WORKERS = { min = 1, max = 32 }
+            "#,
+        )
+        .unwrap();
+        assert!(matches!(
+            cfg.types.get("SLUG").unwrap().to_value_type().unwrap(),
+            ValueType::Regex(_)
+        ));
+        assert!(matches!(
+            cfg.types.get("WORKERS").unwrap().to_value_type().unwrap(),
+            ValueType::Range {
+                min: Some(1),
+                max: Some(32)
+            }
+        ));
+        let bad: Config = toml::from_str(
+            r#"
+              [types]
+              SLUG = { regex = "[" }
+            "#,
+        )
+        .unwrap();
+        assert!(bad.validate(CONFIG_FILE_TOML).is_err());
+        let bad_range: Config = toml::from_str(
+            r#"
+              [types]
+              WORKERS = { min = 5, max = 1 }
+            "#,
+        )
+        .unwrap();
+        assert!(bad_range.validate(CONFIG_FILE_TOML).is_err());
+    }
+
+    #[test]
     fn ignores_entries_with_glob_patterns() {
         let cfg: Config = toml::from_str(
             r#"
@@ -251,6 +315,8 @@ mod tests {
               API_URL = "url"
               PORT = "port"
               NODE_ENV = { enum = ["development", "test", "production"] }
+              SLUG = { regex = "^[a-z0-9-]+$" }
+              WORKERS = { min = 1, max = 32 }
 
               [severity]
               missing-ci = "info"
