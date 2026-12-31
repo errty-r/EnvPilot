@@ -61,7 +61,7 @@ impl TypeSpec {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Config {
     /// Type overrides per variable, e.g. `[types] API_URL = "url"`.
     pub types: BTreeMap<String, TypeSpec>,
@@ -329,6 +329,8 @@ mod tests {
         assert!(cfg.is_ignored("dynamic-access", None));
         assert!(cfg.is_excluded("vendor/lib/x"));
         assert!(!cfg.is_excluded("src/vendor.ts"));
+        let typo = toml::from_str::<Config>("requred = [\"API_URL\"]\n");
+        assert!(typo.is_err(), "unknown config keys must be rejected");
         assert!(matches!(
             cfg.types.get("API_URL").unwrap().to_value_type().unwrap(),
             ValueType::Url

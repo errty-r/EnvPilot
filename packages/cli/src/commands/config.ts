@@ -8,6 +8,7 @@ import {
   loadAppConfig,
 } from "@envpilot/config";
 import { withAnalysis } from "../lib/analysis";
+import { projectConfigSchemaText } from "../lib/config-schema";
 import { fail } from "../lib/terminal";
 
 export function registerConfigCommand(program: Command): void {
@@ -79,6 +80,13 @@ export function registerConfigCommand(program: Command): void {
         console.log(`${location}: ${finding.message}`);
       }
       process.exit(1);
+    });
+
+  configCmd
+    .command("schema")
+    .description("print the JSON Schema for envpilot.toml project configuration")
+    .action(() => {
+      process.stdout.write(projectConfigSchemaText());
     });
 
   configCmd.action(() => {

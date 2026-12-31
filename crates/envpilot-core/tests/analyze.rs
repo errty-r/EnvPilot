@@ -1252,3 +1252,19 @@ fn validates_custom_regex_and_range_types_from_config() {
         .collect();
     assert_eq!(invalid, vec!["SLUG", "WORKERS"]);
 }
+
+#[test]
+fn unknown_config_keys_report_config_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, ".env.example", "API_URL=https://example.com\n");
+    write(root, "envpilot.toml", "requred = [\"API_URL\"]\n");
+    let result = analyze_project(root);
+    assert!(
+        rules_for(&result, "config-error")
+            .iter()
+            .any(|f| f.message.contains("requred")),
+        "{:?}",
+        result.findings
+    );
+}

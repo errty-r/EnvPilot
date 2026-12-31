@@ -178,7 +178,7 @@ envpilot completions bash > envpilot.bash   # bash | zsh | fish
 | `envpilot mcp [path]` | Run the Model Context Protocol server over stdio for coding agents (`envpilot_analyze`, `envpilot_doctor`, `envpilot_rules`, `envpilot_explain`, `envpilot_diff`, `envpilot_generate`, `envpilot_sync`, `envpilot_fix`, `envpilot_ignore`). Writes are previews unless `write: true` is passed explicitly. |
 | `envpilot init [path]` | Create `envpilot.toml` (`--json` for legacy `envpilot.json`); `--hook [--force]` installs `.git/hooks/pre-commit`. |
 | `envpilot tui [path]` | Open the TUI with `--theme <name>`, `--no-background`, `--border <rounded\|straight>`, `--config <path>`. |
-| `envpilot config path\|init\|show\|validate` | Inspect/create/validate user config or project config. |
+| `envpilot config path\|init\|show\|validate` | Inspect/create/validate user config or project config. `config schema` prints the JSON Schema for `envpilot.toml`. |
 | `envpilot themes` | List available TUI themes (`--json`). |
 | `envpilot completions <bash\|zsh\|fish>` | Print a shell completion script. |
 

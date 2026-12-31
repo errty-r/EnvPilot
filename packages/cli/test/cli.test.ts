@@ -126,6 +126,38 @@ describe("envpilot CLI", () => {
     expect(text.stdout).not.toMatch(/[А-Яа-яЁё]/);
   });
 
+  test("config schema prints a JSON Schema covering project config keys", async () => {
+    const res = await run(["config", "schema"]);
+    expect(res.code).toBe(0);
+    const schema = JSON.parse(res.stdout);
+    expect(schema.$schema).toContain("json-schema.org");
+    expect(schema.additionalProperties).toBe(false);
+    expect(Object.keys(schema.properties)).toEqual(
+      expect.arrayContaining([
+        "types",
+        "required",
+        "ignore",
+        "severity",
+        "exclude",
+        "projects",
+        "compose",
+        "ci_required",
+        "local_optional",
+        "extra_variables",
+        "section_aliases",
+        "variable_aliases",
+      ]),
+    );
+  });
+
+  test("config validate rejects unknown keys", async () => {
+    const temp = copyFixture();
+    writeFileSync(join(temp, "envpilot.toml"), 'requred = ["API_URL"]\n');
+    const res = await run(["config", "validate", temp]);
+    expect(res.code).toBe(1);
+    expect(res.stdout).toContain("requred");
+  });
+
   test("agent instructions prints or writes a managed AGENTS.md block", async () => {
     const temp = mkdtempSync(join(tmpdir(), "envpilot-cli-agent-"));
     temps.push(temp);

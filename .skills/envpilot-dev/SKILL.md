@@ -42,6 +42,7 @@ bun run packages/cli/src/index.ts context . --json                   # agent bri
 bun run packages/cli/src/index.ts mcp .                            # MCP stdio server
 bun run packages/cli/src/index.ts agent instructions . --write     # AGENTS.md block
 bun run packages/cli/src/index.ts config validate .
+bun run packages/cli/src/index.ts config schema             # JSON Schema for envpilot.toml
 bun run packages/cli/src/index.ts init . --hook                 # pre-commit hook
 bun run packages/cli/src/index.ts fix fixtures/basic            # dry-run preview
 bun run packages/tui/src/index.tsx fixtures/basic               # interactive TTY only
