@@ -82,7 +82,8 @@ with `make_fix(rule, title, file, line, safety, vec![TextEdit{..}])`:
 
 ## 4. Tests
 
-Add an integration test to `crates/envpilot-core/tests/analyze.rs` using
+Add an integration test to the matching `crates/envpilot-core/tests/*_analysis.rs` file
+(`tests/common/mod.rs` provides `write` and `rules_for`) using
 `tempfile::tempdir()` + `write(root, rel, content)`:
 
 ```rust

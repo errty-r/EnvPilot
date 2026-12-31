@@ -1,6 +1,6 @@
 {
   "name": "@envpilot/cli",
-  "version": "1.15.11",
+  "version": "1.15.12",
   "bin": {
     "envpilot": "./src/index.ts"
   },

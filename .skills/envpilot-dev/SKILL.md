@@ -170,6 +170,10 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
   recursive and `--changed-only` unions changed files from nested git repositories.
 - SvelteKit `$env/static/*` and `$env/dynamic/*` reads are extracted by
   `languages::scan_sveltekit` and merged into JS/TS scans in `code.rs`.
+- Core integration tests are split by domain in `crates/envpilot-core/tests/`
+  (`env_analysis.rs`, `config_analysis.rs`, `ci_analysis.rs`, `language_analysis.rs`,
+  `csharp_analysis.rs`, `workspace_analysis.rs`, `code_analysis.rs`) with shared
+  `common/mod.rs` helpers (`write`, `rules_for`).
 - Core analysis is split into `analysis/mod.rs` (`analyze_project` + occurrence
   building), `analysis/ctx.rs` (`Acc`/`Ctx`/helpers) and `analysis/rules/{mod,sources,
   security,env,ci}.rs`; `lib.rs` is just module declarations + re-exports.

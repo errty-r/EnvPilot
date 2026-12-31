@@ -387,7 +387,9 @@ prefers `target/debug/envpilot-engine` over `target/release`.
 Follow `.skills/add-analysis-rule/SKILL.md`. In short: collect data in the
 existing parsers, emit a finding via `ctx.push(...)` in `run_rules`, add a fix in
 `fix.rs` only if a safe deterministic edit exists, add an integration test in
-`crates/envpilot-core/tests/analyze.rs`, and document the new config knob if needed.
+the matching `crates/envpilot-core/tests/*_analysis.rs` file (`env_analysis.rs` for
+env/example/local findings, `config_analysis.rs` for config, `ci_analysis.rs`, etc.;
+shared helpers live in `tests/common/mod.rs`), and document the new config knob if needed.
 Rule ids are lowercase kebab-case and stable; users suppress them via `ignore`.
 
 ## Environment

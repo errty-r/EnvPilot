@@ -58,7 +58,7 @@ Responses echo `id`; server-initiated notifications have `method` and no `id`
 4. Update consumers: `packages/cli/src/format/` (`pretty`, `github`, `sarif`,
    `json`) and `packages/tui/src/lib/detail/` + `packages/tui/src/app/` (detail
    lines, dashboard data). TypeScript will point at the missing places.
-5. Update tests: `crates/envpilot-core/tests/analyze.rs`,
+5. Update tests: the matching `crates/envpilot-core/tests/*_analysis.rs` files,
    `packages/cli/test/format.test.ts`, `packages/engine/test/client.test.ts`.
 
 ## Field naming gotcha
