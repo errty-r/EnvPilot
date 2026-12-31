@@ -116,7 +116,9 @@ describe("envpilot CLI", () => {
         (f: { rule: string; fixable: boolean }) => f.rule === "missing-local" && f.fixable,
       ),
     ).toBe(true);
-    expect(brief.nextCommands).toContain("envpilot fix . --write --safe");
+    expect(brief.nextCommands[0]).toMatch(/^envpilot fix .*  # preview$/);
+    expect(brief.nextCommands).toContain(`envpilot fix ${brief.root} --write --safe`);
+    expect(brief.nextCommands).toContain(`envpilot doctor ${brief.root}`);
 
     const text = await run(["context", fixture]);
     expect(text.code).toBe(0);

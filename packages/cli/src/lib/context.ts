@@ -41,8 +41,11 @@ function summarizeFixes(fixes: Fix[]): ContextFix[] {
   }));
 }
 
+function commandArg(value: string): string {
+  return /\s/.test(value) ? `'${value.replaceAll("'", "'\\''")}'` : value;
+}
+
 export function buildContext(result: AnalysisResult): ContextBrief {
-  const fixable = new Set(result.findings.map((f) => f.fixId).filter(Boolean));
   const findings: ContextFinding[] = result.findings.map((finding) => ({
     rule: finding.rule,
     severity: finding.severity,
@@ -50,7 +53,7 @@ export function buildContext(result: AnalysisResult): ContextBrief {
     ...(finding.variable ? { variable: finding.variable } : {}),
     ...(finding.file ? { file: finding.file } : {}),
     ...(finding.line !== undefined ? { line: finding.line } : {}),
-    fixable: Boolean(finding.fixId && fixable.has(finding.fixId)),
+    fixable: Boolean(finding.fixId),
   }));
   const fixes = summarizeFixes(result.fixes);
   const examples = result.files
@@ -60,26 +63,27 @@ export function buildContext(result: AnalysisResult): ContextBrief {
     .filter((file) => file.kind === "dotenv-local")
     .map((file) => file.path);
 
+  const project = commandArg(result.root);
   const nextCommands: string[] = [];
   if (fixes.length > 0) {
     const safe = fixes.filter((fix) => fix.safety === "safe").length;
+    nextCommands.push(`envpilot fix ${project}  # preview`);
     nextCommands.push(
-      safe > 0 ? "envpilot fix . --write --safe" : "envpilot fix . --write",
-      "envpilot fix .  # preview first",
+      safe > 0 ? `envpilot fix ${project} --write --safe` : `envpilot fix ${project} --write`,
     );
   }
   if (findings.some((f) => f.rule === "missing-example")) {
-    nextCommands.push("envpilot generate . --write");
+    nextCommands.push(`envpilot generate ${project} --write`);
   }
   if (examples.length > 0 && locals.length > 0) {
-    nextCommands.push("envpilot sync . --write");
+    nextCommands.push(`envpilot sync ${project} --write`);
   }
   if (result.summary.errors + result.summary.warnings + result.summary.infos > 0) {
-    nextCommands.push("envpilot ignore <rule[:VARIABLE]> .");
+    nextCommands.push(`envpilot ignore <rule[:VARIABLE]> ${project}`);
     nextCommands.push("envpilot explain <rule>");
   }
-  nextCommands.push("envpilot doctor .");
-  nextCommands.push("envpilot mcp .");
+  nextCommands.push(`envpilot doctor ${project}`);
+  nextCommands.push(`envpilot mcp ${project}`);
 
   return {
     contextVersion: 1,
