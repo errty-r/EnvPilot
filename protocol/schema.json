@@ -109,6 +109,7 @@
       "required": ["name", "valueType", "typeSource", "occurrences", "reads", "presence"],
       "properties": {
         "name": { "type": "string" },
+        "project": { "type": "string" },
         "valueType": { "oneOf": [{ "$ref": "#/$defs/ValueType" }, { "type": "null" }] },
         "typeSource": { "enum": ["config", "code", "inferred", null] },
         "occurrences": { "type": "array", "items": { "$ref": "#/$defs/Occurrence" } },
@@ -130,7 +131,9 @@
         "line": { "type": "integer", "minimum": 1 },
         "column": { "type": "integer", "minimum": 1 },
         "source": { "type": "string" },
-        "fixId": { "type": "string" }
+        "fixId": { "type": "string" },
+        "project": { "type": "string" },
+        "configSource": { "type": "string" }
       },
       "additionalProperties": false
     },

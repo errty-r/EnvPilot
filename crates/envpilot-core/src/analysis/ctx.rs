@@ -15,6 +15,7 @@ impl Acc {
         Acc {
             report: VariableReport {
                 name: name.to_string(),
+                project: None,
                 value_type: None,
                 type_source: None,
                 occurrences: Vec::new(),
@@ -195,6 +196,10 @@ pub(super) struct Ctx {
     pub(super) required_ci_vars: BTreeSet<String>,
     /// Build step: was the configuration readable at all?
     pub(super) local_paths: Vec<String>,
+    /// Project directory relative to the analyzed root (workspace mode).
+    pub(super) project: Option<String>,
+    /// Config file that supplied the effective rule settings.
+    pub(super) config_source: Option<String>,
 }
 
 impl Ctx {
@@ -226,6 +231,8 @@ impl Ctx {
             column,
             source: source.map(|s| s.to_string()),
             fix_id: None,
+            project: self.project.clone(),
+            config_source: self.config_source.clone(),
         });
     }
 

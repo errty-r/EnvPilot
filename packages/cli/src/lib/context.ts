@@ -8,6 +8,8 @@ export interface ContextFinding {
   file?: string;
   line?: number;
   fixable: boolean;
+  project?: string;
+  configSource?: string;
 }
 
 export interface ContextFix {
@@ -54,6 +56,8 @@ export function buildContext(result: AnalysisResult): ContextBrief {
     ...(finding.file ? { file: finding.file } : {}),
     ...(finding.line !== undefined ? { line: finding.line } : {}),
     fixable: Boolean(finding.fixId),
+    ...(finding.project ? { project: finding.project } : {}),
+    ...(finding.configSource ? { configSource: finding.configSource } : {}),
   }));
   const fixes = summarizeFixes(result.fixes);
   const examples = result.files

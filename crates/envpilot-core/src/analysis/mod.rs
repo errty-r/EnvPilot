@@ -73,6 +73,16 @@ fn record_decl(
     acc.items.push((occ, raw));
 }
 
+fn config_file_name(root: &Path) -> Option<String> {
+    if root.join(crate::config::CONFIG_FILE_TOML).is_file() {
+        Some(crate::config::CONFIG_FILE_TOML.to_string())
+    } else if root.join(crate::config::CONFIG_FILE_JSON).is_file() {
+        Some(crate::config::CONFIG_FILE_JSON.to_string())
+    } else {
+        None
+    }
+}
+
 /// Analyzes a project rooted at `root` and returns a deterministic report.
 pub fn analyze_project(root: &Path) -> AnalysisResult {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
@@ -94,10 +104,13 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
                 column: None,
                 source: Some("config".into()),
                 fix_id: None,
+                project: None,
+                config_source: Some(err.file.to_string()),
             });
             Config::default()
         }
     };
+    let config_source = config_file_name(&root);
 
     let sources = scanner::discover_config_sources(&root, &config);
     let compose = scanner::scan_compose_sources(&sources.compose);
@@ -435,6 +448,8 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
         required_read_vars,
         required_ci_vars,
         local_paths,
+        project: None,
+        config_source,
     };
     ctx.interp = ctx.compose.interpolations.clone();
     ctx.run_rules();
@@ -452,6 +467,8 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
             .then_with(|| a.rule.cmp(&b.rule))
             .then_with(|| a.variable.cmp(&b.variable))
             .then_with(|| a.message.cmp(&b.message))
+            .then_with(|| a.project.cmp(&b.project))
+            .then_with(|| a.config_source.cmp(&b.config_source))
     });
 
     // Fixes.
@@ -499,7 +516,14 @@ pub fn analyze_project(root: &Path) -> AnalysisResult {
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
 
-    let variables: Vec<VariableReport> = ctx.vars.into_values().map(|a| a.report).collect();
+    let variables: Vec<VariableReport> = ctx
+        .vars
+        .into_values()
+        .map(|mut a| {
+            a.report.project = ctx.project.clone();
+            a.report
+        })
+        .collect();
     let errors = result
         .findings
         .iter()

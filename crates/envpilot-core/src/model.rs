@@ -129,6 +129,9 @@ pub struct Presence {
 #[serde(rename_all = "camelCase")]
 pub struct VariableReport {
     pub name: String,
+    /// Service/project directory relative to the analyzed root when configs are composed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     pub value_type: Option<ValueType>,
     /// `config` or `inferred`
     pub type_source: Option<String>,
@@ -157,6 +160,12 @@ pub struct Finding {
     pub source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix_id: Option<String>,
+    /// Service/project directory relative to the analyzed root (workspace mode).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Config file that supplied the effective rule settings for this finding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub config_source: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

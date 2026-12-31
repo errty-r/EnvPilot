@@ -55,6 +55,7 @@ export interface Presence {
 
 export interface VariableReport {
   name: string;
+  project?: string;
   valueType: ValueType | null;
   typeSource: "config" | "code" | "inferred" | null;
   occurrences: Occurrence[];
@@ -73,6 +74,8 @@ export interface Finding {
   column?: number;
   source?: string;
   fixId?: string;
+  project?: string;
+  configSource?: string;
 }
 
 export interface TextEdit {
