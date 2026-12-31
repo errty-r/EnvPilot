@@ -49,7 +49,15 @@
               "max": {
                 "type": "integer"
               }
-            }
+            },
+            "anyOf": [
+              {
+                "required": ["min"]
+              },
+              {
+                "required": ["max"]
+              }
+            ]
           }
         ]
       }

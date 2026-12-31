@@ -150,6 +150,11 @@ describe("envpilot CLI", () => {
         "variable_aliases",
       ]),
     );
+    const checkedIn = readFileSync(
+      join(resolve(import.meta.dir, ".."), "..", "..", "schemas", "envpilot.schema.json"),
+      "utf8",
+    );
+    expect(JSON.parse(res.stdout)).toEqual(JSON.parse(checkedIn));
   });
 
   test("config validate rejects unknown keys", async () => {
