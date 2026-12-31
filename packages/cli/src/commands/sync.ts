@@ -1,12 +1,8 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { Command } from "commander";
 import { EngineError, syncEnvOnce, type EnvSyncResult } from "@envpilot/engine";
+import { resolveInsideRoot } from "../lib/project-path";
 import { fail, paint, useColor } from "../lib/terminal";
-
-function insideRoot(root: string, file: string): boolean {
-  const rel = relative(root, file);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-}
 
 export function registerSyncCommand(program: Command): void {
   program
@@ -30,10 +26,13 @@ export function registerSyncCommand(program: Command): void {
         },
       ) => {
         const root = resolve(path);
-        const source = resolve(root, options.from);
-        const target = resolve(root, options.to);
-        if (!insideRoot(root, source) || !insideRoot(root, target)) {
-          fail("--from and --to must be files inside the project root");
+        let source: string;
+        let target: string;
+        try {
+          source = resolveInsideRoot(root, options.from, "--from");
+          target = resolveInsideRoot(root, options.to, "--to");
+        } catch (error) {
+          fail(error instanceof Error ? error.message : String(error));
         }
         if (source === target) fail("--from and --to must be different files");
         let result: EnvSyncResult;

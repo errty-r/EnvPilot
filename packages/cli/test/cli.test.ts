@@ -246,6 +246,73 @@ describe("envpilot CLI", () => {
     expect(responses[5].result.content[0].text).toContain("unknown rule");
   });
 
+  test("mcp keeps project roots and file paths inside the served root", async () => {
+    const temp = copyFixture();
+    const outside = mkdtempSync(join(tmpdir(), "envpilot-cli-outside-"));
+    temps.push(outside);
+    writeFileSync(join(outside, ".env.example"), "OUTSIDE=1\n");
+    const requests = [
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "envpilot_ignore",
+          arguments: { root: outside, entry: "missing-local:OUTSIDE" },
+        },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "envpilot_ignore",
+          arguments: { root: "..", entry: "missing-local:OUTSIDE" },
+        },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          name: "envpilot_sync",
+          arguments: { to: "../outside.env", write: true },
+        },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: {
+          name: "envpilot_ignore",
+          arguments: { root: ".", entry: "missing-local:OUTSIDE" },
+        },
+      },
+    ];
+    const proc = Bun.spawn(["bun", cli, "mcp", temp], {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, NO_COLOR: "1" },
+    });
+    proc.stdin.write(`${requests.map((r) => JSON.stringify(r)).join("\n")}\n`);
+    proc.stdin.end();
+    const stdout = await new Response(proc.stdout).text();
+    await proc.exited;
+    const responses = stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(responses[0].result.isError).toBe(true);
+    expect(responses[0].result.content[0].text).toContain("inside the MCP project root");
+    expect(responses[1].result.isError).toBe(true);
+    expect(responses[2].result.isError).toBe(true);
+    expect(responses[2].result.content[0].text).toContain("inside the project root");
+    expect(responses[3].result.isError).not.toBe(true);
+    expect(existsSync(join(outside, "envpilot.toml"))).toBe(false);
+    expect(readFileSync(join(temp, "envpilot.toml"), "utf8")).toContain("missing-local:OUTSIDE");
+  });
+
   test("mcp rejects unknown methods and malformed input", async () => {
     const proc = Bun.spawn(["bun", cli, "mcp", fixture], {
       stdin: "pipe",
@@ -277,6 +344,13 @@ describe("envpilot CLI", () => {
     expect(JSON.parse(check.stdout).summary.errors).toBe(0);
     const again = await run(["ignore", "invalid-format:PORT", temp, "--json"]);
     expect(JSON.parse(again.stdout).added).toBe(false);
+  });
+
+  test("sync rejects paths outside the project root", async () => {
+    const temp = copyFixture();
+    const res = await run(["sync", temp, "--to", "../outside.env"]);
+    expect(res.code).toBe(2);
+    expect(res.stderr).toContain("inside the project root");
   });
 
   test("ignore rejects unknown rule ids", async () => {

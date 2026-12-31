@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import {
   analyzeOnce,
   applyFixesOnce,
@@ -13,6 +13,7 @@ import {
 } from "@envpilot/engine";
 import pkg from "../../package.json";
 import { buildContext } from "./context";
+import { isInsideRoot, resolveInsideRoot } from "./project-path";
 
 export const MCP_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18"] as const;
 export const MCP_LATEST_PROTOCOL_VERSION = "2025-06-18";
@@ -135,11 +136,6 @@ export const MCP_TOOLS: McpTool[] = [
   },
 ];
 
-function insideRoot(root: string, file: string): boolean {
-  const rel = relative(root, file);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-}
-
 function str(params: Record<string, unknown>, key: string): string | undefined {
   const value = params[key];
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
@@ -151,7 +147,12 @@ function bool(params: Record<string, unknown>, key: string): boolean {
 
 function rootFrom(params: Record<string, unknown>, defaultRoot: string): string {
   const value = str(params, "root");
-  return value ? resolve(defaultRoot, value) : defaultRoot;
+  if (!value) return defaultRoot;
+  const root = resolve(defaultRoot, value);
+  if (!isInsideRoot(defaultRoot, root, true)) {
+    throw new Error("`root` must stay inside the MCP project root");
+  }
+  return root;
 }
 
 function parseEntry(raw: string): { rule: string; variable?: string } {
@@ -193,11 +194,8 @@ async function callTool(
       const leftName = str(params, "left");
       const rightName = str(params, "right");
       if (!leftName || !rightName) throw new Error("`left` and `right` are required");
-      const left = resolve(root, leftName);
-      const right = resolve(root, rightName);
-      if (!insideRoot(root, left) || !insideRoot(root, right)) {
-        throw new Error("`left` and `right` must be files inside the project root");
-      }
+      const left = resolveInsideRoot(root, leftName, "`left`");
+      const right = resolveInsideRoot(root, rightName, "`right`");
       return diffEnvOnce(left, right);
     }
     case "envpilot_generate":
@@ -206,11 +204,8 @@ async function callTool(
       const root = rootFrom(params, defaultRoot);
       const from = str(params, "from") ?? ".env.example";
       const to = str(params, "to") ?? ".env.local";
-      const source = resolve(root, from);
-      const target = resolve(root, to);
-      if (!insideRoot(root, source) || !insideRoot(root, target)) {
-        throw new Error("`from` and `to` must be files inside the project root");
-      }
+      const source = resolveInsideRoot(root, from, "`from`");
+      const target = resolveInsideRoot(root, to, "`to`");
       if (source === target) throw new Error("`from` and `to` must be different files");
       return syncEnvOnce(source, target, bool(params, "write"));
     }
