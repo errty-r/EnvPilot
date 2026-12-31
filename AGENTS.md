@@ -243,10 +243,12 @@ prefers `target/debug/envpilot-engine` over `target/release`.
   `reference` values: never masked, validated or flagged as committed secrets. C# additionally understands
   ASP.NET Core `IConfiguration` (`Configuration["Section:Key"]`, `GetValue<T>`,
   `GetConnectionString`, `GetSection`/`GetRequiredSection`, `.Bind`, `.Get<T>`,
-  `Configure<T>(GetSection(...))`): `:` maps to `__`, section prefixes bind every
-  matching `Prefix__*` env variable, C# string constants (`BookingOptions.SectionName`)
+  `Configure<T>(GetSection(...))`, `AddOptions<T>().Bind(GetSection(...))`, `.Get<T>()`,
+  options-class properties with `[ConfigurationKeyName]`): `:` maps to `__`, section
+  prefixes bind every matching `Prefix__*` env variable, C# string constants (`BookingOptions.SectionName`)
   are resolved across files, and non-literal config keys become `unknown_sections`
-  which suppress `unused-example` rather than guessing. `appsettings*.json` is read
+  which suppress `unused-example` rather than guessing and emit an
+  `unresolved-config` info finding naming the call location. `appsettings*.json` is read
   for defaults/type hints (`Section:Property` ↔ `Section__Property`), keys with
   appsettings defaults are optional, framework vars (`ASPNETCORE_*`, `DOTNET_*`,
   `Logging__*`, `AllowedHosts`) are recognised, and `PackageReference` known library

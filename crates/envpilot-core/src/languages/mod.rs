@@ -10,7 +10,10 @@ mod ruby;
 mod rust;
 mod sveltekit;
 
-pub use csharp::{collect_csharp_constants, scan_csharp, scan_csharp_with_constants};
+pub use csharp::{
+    CsharpOptions, collect_csharp_constants, collect_csharp_options, scan_csharp,
+    scan_csharp_with_constants, scan_csharp_with_metadata,
+};
 pub use go::scan_go;
 pub use jvm::scan_jvm;
 pub use php::scan_php;

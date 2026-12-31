@@ -26,7 +26,7 @@ required): a CLI, a full-screen TUI dashboard and the engine binary.
   Dockerfiles, Docker Compose, Kubernetes workloads, GitHub Actions and GitLab CI.
 - **Workspace-aware** — discovers nested projects, Compose files and CI inside
   multi-repository workspace roots even when the root itself is not a git repository.
-- **16 focused rules** — missing keys, unused keys, missing CI variables, invalid values,
+- **17 focused rules** — missing keys, unused keys, missing CI variables, invalid values,
   weak/default secrets, public client-side secrets, Compose interpolation, CI debug flags
   and more.
 - **Reviewable fixes** — additive automatic edits with previews, atomic writes and
@@ -305,6 +305,7 @@ and the Settings overlay in the TUI previews changes live (`s` saves).
 | `prod-debug-in-ci` | warning | ci | CI enables `NODE_ENV=development` or DEBUG/VERBOSE flags. |
 | `public-secret` | error | security | A secret is exposed through a client-side prefix (`VITE_`, `NEXT_PUBLIC_`, …). |
 | `dynamic-access` | info | code | Code uses computed `process.env[...]` access. |
+| `unresolved-config` | info | code | A framework config lookup (C# `GetSection`/`Bind`, `@ConfigurationProperties`) could not be resolved statically. |
 
 Run `envpilot explain <rule>` for details and `envpilot rules` for the live catalog.
 
@@ -377,8 +378,12 @@ variables:
 
 - `Configuration["Booking:Window"]`, `GetValue<bool>("ApplyMigrations")`,
   `GetConnectionString("Postgres")` → `ConnectionStrings__Postgres`;
-- `GetSection("Booking")`, `GetSection(...).Bind(...)`, `.Get<T>()` and
+- `GetSection("Booking")`, `GetSection(...).Bind(...)`, `.Get<T>()`,
+  `AddOptions<T>().Bind(GetSection(...))` and
   `Configure<T>(configuration.GetSection(...))` bind every `Booking__*` key;
+- options-class properties become env variable names (`WindowMinutes` →
+  `Booking__WindowMinutes`) with type hints; `[ConfigurationKeyName("...")]`
+  overrides the property name;
 - C# string constants such as `BookingOptions.SectionName` are resolved across
   project files;
 - `appsettings*.json` files are read for defaults and type hints (`Section:Property`
@@ -389,7 +394,8 @@ variables:
   `MEDIATR_LICENSE_KEY`) are recognised as used;
 - commented-out alternatives in `.env.example` (`# ConnectionStrings__Postgres=...`)
   document optional variables without producing `missing-example`;
-- unresolved config sections suppress `unused-example` instead of guessing;
+- unresolved config sections suppress `unused-example` and report an
+  `unresolved-config` info finding instead of guessing;
 - `local_optional = [...]` and `extra_variables = [...]` cover project-specific
   optional/local and library variables, and `[section_aliases]` /
   `[variable_aliases]` map project-specific names.

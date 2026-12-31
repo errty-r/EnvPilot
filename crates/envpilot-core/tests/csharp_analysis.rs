@@ -153,3 +153,72 @@ fn unresolved_csharp_config_sections_suppress_unused() {
         result.findings
     );
 }
+
+#[test]
+fn csharp_options_classes_and_configuration_key_name_drive_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, ".env.example", "Booking__EndpointUrl=\n");
+    write(
+        root,
+        "Options.cs",
+        r#"
+public class BookingOptions {
+    public const string SectionName = "Booking";
+    [ConfigurationKeyName("WindowMinutes")]
+    public int Window { get; set; }
+    [ConfigurationKeyName("EndpointUrl")]
+    public string Endpoint { get; set; }
+}
+"#,
+    );
+    write(
+        root,
+        "Program.cs",
+        r#"
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.Configure<BookingOptions>(builder.Configuration.GetSection(BookingOptions.SectionName));
+"#,
+    );
+    let result = analyze_project(root);
+    let missing: Vec<&str> = rules_for(&result, "missing-example")
+        .iter()
+        .filter_map(|f| f.variable.as_deref())
+        .collect();
+    assert_eq!(missing, vec!["Booking__WindowMinutes"]);
+    let window = result
+        .variables
+        .iter()
+        .find(|v| v.name == "Booking__WindowMinutes")
+        .unwrap();
+    assert_eq!(
+        window.value_type,
+        Some(envpilot_core::model::ValueType::Int)
+    );
+
+    write(
+        root,
+        "appsettings.json",
+        r#"{"Booking":{"WindowMinutes":15}}"#,
+    );
+    let result = analyze_project(root);
+    assert!(rules_for(&result, "missing-example").is_empty());
+}
+
+#[test]
+fn unresolved_csharp_config_reports_info_without_unused_guessing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, ".env.example", "UNKNOWN_SECTION_KEY=1\n");
+    write(
+        root,
+        "Program.cs",
+        "var s = builder.Configuration.GetSection(GetName());\n",
+    );
+    let result = analyze_project(root);
+    assert!(rules_for(&result, "unused-example").is_empty());
+    let unresolved = rules_for(&result, "unresolved-config");
+    assert_eq!(unresolved.len(), 1);
+    assert_eq!(unresolved[0].severity, envpilot_core::model::Severity::Info);
+    assert_eq!(unresolved[0].file.as_deref(), Some("Program.cs"));
+}

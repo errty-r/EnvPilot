@@ -92,6 +92,55 @@ fn record_unknown_config(scan: &mut CodeScan, content: &str, starts: &[usize], s
     });
 }
 
+fn typed_section_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?is)Configure\s*<\s*([A-Za-z_][A-Za-z0-9_.]*)\s*>\s*\([^;]{0,300}?Get(?:Required)?Section\s*\(\s*([^)]+?)\s*\)|Get(?:Required)?Section\s*\(\s*([^)]+?)\s*\)\s*\.Get\s*<\s*([A-Za-z_][A-Za-z0-9_.]*)\s*>|AddOptions\s*<\s*([A-Za-z_][A-Za-z0-9_.]*)\s*>\s*\(\s*\)[^;]{0,200}?Get(?:Required)?Section\s*\(\s*([^)]+?)\s*\)"#,
+        )
+        .unwrap()
+    })
+}
+
+fn add_options_section_reads(
+    scan: &mut CodeScan,
+    content: &str,
+    starts: &[usize],
+    whole_start: usize,
+    raw_section: &str,
+    type_name: &str,
+    constants: &BTreeMap<String, String>,
+    options: &CsharpOptions,
+) {
+    let Some(section) = resolve_csharp_arg(raw_section, constants) else {
+        return;
+    };
+    let prefix = config_key_to_env(&section);
+    let simple_type = type_name.rsplit('.').next().unwrap_or(type_name);
+    let Some(props) = options.get(type_name).or_else(|| options.get(simple_type)) else {
+        return;
+    };
+    for (prop, hint) in props {
+        let name = if prefix.is_empty() {
+            prop.clone()
+        } else {
+            format!("{prefix}__{prop}")
+        };
+        add_read(
+            scan,
+            content,
+            starts,
+            whole_start,
+            &name,
+            "csharp:config",
+            false,
+        );
+        if let Some(hint) = hint {
+            hint_for(scan, &name, hint);
+        }
+    }
+}
+
 /// C#: `Environment.GetEnvironmentVariable("X")`; a following `??` marks an optional read.
 /// Also recognises ASP.NET Core `IConfiguration` reads (`GetSection`, `GetValue`,
 /// `GetConnectionString`, indexer `Configuration["Section:Key"]`) mapped to the
@@ -104,6 +153,15 @@ pub fn scan_csharp_with_constants(
     file: &str,
     content: &str,
     constants: &BTreeMap<String, String>,
+) -> CodeScan {
+    scan_csharp_with_metadata(file, content, constants, &CsharpOptions::new())
+}
+
+pub fn scan_csharp_with_metadata(
+    file: &str,
+    content: &str,
+    constants: &BTreeMap<String, String>,
+    options: &CsharpOptions,
 ) -> CodeScan {
     let mut scan = CodeScan::default();
     let starts = line_starts(content);
@@ -214,6 +272,28 @@ pub fn scan_csharp_with_constants(
             None => record_unknown_config(&mut scan, content, &starts, whole.start()),
         }
     }
+    for caps in typed_section_re().captures_iter(content) {
+        let whole = caps.get(0).unwrap();
+        let (type_name, raw_section) = if let (Some(ty), Some(sec)) = (caps.get(1), caps.get(2)) {
+            (ty.as_str(), sec.as_str())
+        } else if let (Some(sec), Some(ty)) = (caps.get(3), caps.get(4)) {
+            (ty.as_str(), sec.as_str())
+        } else if let (Some(ty), Some(sec)) = (caps.get(5), caps.get(6)) {
+            (ty.as_str(), sec.as_str())
+        } else {
+            continue;
+        };
+        add_options_section_reads(
+            &mut scan,
+            content,
+            &starts,
+            whole.start(),
+            raw_section,
+            type_name,
+            constants,
+            options,
+        );
+    }
     for found in bind_re.find_iter(content) {
         record_unknown_config(&mut scan, content, &starts, found.start());
     }
@@ -320,6 +400,49 @@ fn matching_brace(content: &str, open: usize) -> Option<usize> {
     None
 }
 
+/// Options-class properties: `ClassName -> [(config_key, type_hint)]`.
+pub type CsharpOptions = BTreeMap<String, Vec<(String, Option<&'static str>)>>;
+
+fn csharp_option_prop_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?s)(?:\[ConfigurationKeyName\(\s*"([^"]+)"\s*\)\]\s*)?(?:\[[^\]]*\]\s*)*(?:public|required)\s+(?:(?:virtual|new|override|sealed)\s+)*([A-Za-z_][A-Za-z0-9_<>\?\[\]\.,]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{\s*get\s*;"#,
+        )
+        .unwrap()
+    })
+}
+
+/// Collects bindable options-class properties, honoring `[ConfigurationKeyName]`.
+pub fn collect_csharp_options(content: &str) -> CsharpOptions {
+    let mut out: CsharpOptions = BTreeMap::new();
+    let prop_re = csharp_option_prop_re();
+    for class_caps in csharp_class_re().captures_iter(content) {
+        let class_name = class_caps[1].to_string();
+        let Some(rel_open) = content[class_caps.get(0).unwrap().end()..].find('{') else {
+            continue;
+        };
+        let open = class_caps.get(0).unwrap().end() + rel_open;
+        let Some(close) = matching_brace(content, open) else {
+            continue;
+        };
+        let body = &content[open + 1..close];
+        let props = out.entry(class_name).or_default();
+        for caps in prop_re.captures_iter(body) {
+            let key = caps
+                .get(1)
+                .map(|m| m.as_str().to_string())
+                .unwrap_or_else(|| caps[3].to_string());
+            if props.iter().any(|(existing, _)| existing == &key) {
+                continue;
+            }
+            props.push((key, config_type_hint(&caps[2])));
+        }
+    }
+    out.retain(|_, props| !props.is_empty());
+    out
+}
+
 /// Collects `ClassName.Member -> "value"` for C# string constants, used to
 /// resolve `GetSection(BookingOptions.SectionName)` and similar calls.
 pub fn collect_csharp_constants(content: &str) -> BTreeMap<String, String> {
@@ -418,5 +541,45 @@ builder.Configuration.Bind(options);
         );
         assert_eq!(s.hints.get("PORT").map(String::as_str), Some("int"));
         assert_eq!(s.hints.get("DEBUG").map(String::as_str), Some("bool"));
+    }
+
+    #[test]
+    fn csharp_options_props_bind_section_reads_with_key_name() {
+        let options = collect_csharp_options(
+            r#"
+public class BookingOptions {
+    public const string SectionName = "Booking";
+    public int WindowMinutes { get; set; }
+    [ConfigurationKeyName("EndpointUrl")]
+    public string Endpoint { get; set; }
+    public bool Enabled { get; init; }
+}
+"#,
+        );
+        let constants = collect_csharp_constants(
+            r#"public class BookingOptions { public const string SectionName = "Booking"; }"#,
+        );
+        let scan = scan_csharp_with_metadata(
+            "Program.cs",
+            r#"
+builder.Services.Configure<BookingOptions>(builder.Configuration.GetSection(BookingOptions.SectionName));
+var opts = builder.Configuration.GetSection("Booking").Get<BookingOptions>();
+"#,
+            &constants,
+            &options,
+        );
+        let names: Vec<&str> = scan.reads.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"Booking__WindowMinutes"), "{names:?}");
+        assert!(names.contains(&"Booking__EndpointUrl"), "{names:?}");
+        assert!(names.contains(&"Booking__Enabled"), "{names:?}");
+        assert!(!names.contains(&"Booking__Endpoint"), "{names:?}");
+        assert_eq!(
+            scan.hints.get("Booking__WindowMinutes").map(String::as_str),
+            Some("int")
+        );
+        assert_eq!(
+            scan.hints.get("Booking__Enabled").map(String::as_str),
+            Some("bool")
+        );
     }
 }

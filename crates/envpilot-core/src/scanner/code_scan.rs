@@ -1,6 +1,6 @@
 use super::cache::{CacheEntry, load_cache, mtime_ns, save_cache};
 use super::config_files::read_text;
-use super::metadata::collect_csharp_constants_from_files;
+use super::metadata::{collect_csharp_constants_from_files, collect_csharp_options_from_files};
 use super::{CODE_EXTENSIONS, SKIP_DIRS};
 use crate::code::{CodeScan, may_read_env, scan_any};
 use ignore::WalkBuilder;
@@ -70,12 +70,23 @@ fn collect_code_files(root: &Path, exclude: &[String]) -> Vec<(String, PathBuf)>
 pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
     let files = collect_code_files(root, exclude);
     let csharp_constants = collect_csharp_constants_from_files(&files);
+    let csharp_options = collect_csharp_options_from_files(&files);
     let constants_hash = {
         let mut text = String::new();
         for (key, value) in &csharp_constants {
             text.push_str(key);
             text.push('=');
             text.push_str(value);
+            text.push('\n');
+        }
+        for (class_name, props) in &csharp_options {
+            text.push_str(class_name);
+            for (prop, hint) in props {
+                text.push('|');
+                text.push_str(prop);
+                text.push(':');
+                text.push_str(hint.unwrap_or(""));
+            }
             text.push('\n');
         }
         blake3::hash(text.as_bytes()).to_hex().to_string()
@@ -97,7 +108,13 @@ pub fn scan_code(root: &Path, exclude: &[String]) -> CodeScan {
             let content = read_text(path)?;
             let (reads, dynamic, hints, sections, unknown_sections) = if may_read_env(&content) {
                 let source_type = SourceType::from_path(path).unwrap_or_else(|_| SourceType::tsx());
-                let scan = scan_any(rel, &content, source_type, &csharp_constants);
+                let scan = scan_any(
+                    rel,
+                    &content,
+                    source_type,
+                    &csharp_constants,
+                    &csharp_options,
+                );
                 (
                     scan.reads,
                     scan.dynamic,

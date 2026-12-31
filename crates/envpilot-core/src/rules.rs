@@ -165,6 +165,14 @@ pub fn all_rules() -> Vec<RuleInfo> {
             "Code accesses process.env with a computed key or passes the whole env object around. Unused-key checks are relaxed for the project to avoid false positives.",
             "Prefer static process.env.NAME reads so EnvPilot can verify every key.",
         ),
+        rule(
+            "unresolved-config",
+            "Unresolved configuration access",
+            "code",
+            Info,
+            "A framework configuration lookup (for example ASP.NET Core GetSection(...), Bind(...) or @ConfigurationProperties) could not be resolved to a concrete env variable name. Related keys are not flagged as unused.",
+            "Use a literal section/key or annotate the variable so EnvPilot can map it.",
+        ),
     ]
 }
 

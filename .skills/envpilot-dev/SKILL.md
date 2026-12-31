@@ -196,6 +196,10 @@ formatters in `format/`, helpers in `lib/`; TUI app shell in `app/`, UI in
 - Kubernetes manifests are discovered by content (`apiVersion` + `kind:`) and parsed
   with `yaml::parse_all` in `src/k8s.rs`; YAML parse errors in workload files are
   ignored (Helm/Kustomize templates). They set `presence.kubernetes`.
+- C# options-class properties are collected by `languages::collect_csharp_options` into
+  the cache hash (`scanner/metadata.rs`) and bound to sections by
+  `scan_csharp_with_metadata`; `[ConfigurationKeyName]` overrides property names.
+  Unresolved config accesses emit `unresolved-config` (info) and suppress `unused-example`.
 - Code extraction changes require bumping `CACHE_VERSION` in `scanner/cache.rs`; C#
 - `scanner/` is split into `config_files.rs` (discovery), `git.rs`, `cache.rs`,
   `metadata.rs` (appsettings/library/C# constants) and `code_scan.rs` (code walk +

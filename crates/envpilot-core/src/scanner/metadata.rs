@@ -103,6 +103,18 @@ pub fn discover_appsettings_entries(
         flatten_json("", &value, &mut flattened);
         entries.push((rel, flattened));
     }
+    entries.sort_by(|(a, _), (b, _)| {
+        let key = |rel: &str| {
+            let (dir, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+            let priority = if name.eq_ignore_ascii_case("appsettings.json") {
+                0
+            } else {
+                1
+            };
+            (dir.to_string(), priority, name.to_lowercase())
+        };
+        key(a).cmp(&key(b))
+    });
     entries
 }
 
@@ -159,6 +171,32 @@ pub fn discover_library_vars(root: &Path, exclude: &[String]) -> Vec<(String, St
     out.sort();
     out.dedup();
     out
+}
+
+pub(super) fn collect_csharp_options_from_files(
+    files: &[(String, PathBuf)],
+) -> crate::languages::CsharpOptions {
+    let mut options = crate::languages::CsharpOptions::new();
+    for (rel, path) in files {
+        if !std::path::Path::new(rel)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("cs"))
+        {
+            continue;
+        }
+        if let Some(content) = read_text(path) {
+            for (class_name, mut props) in crate::languages::collect_csharp_options(&content) {
+                let entry = options.entry(class_name).or_default();
+                for property in props.drain(..) {
+                    if !entry.iter().any(|(key, _)| key == &property.0) {
+                        entry.push(property);
+                    }
+                }
+            }
+        }
+    }
+    options
 }
 
 pub(super) fn collect_csharp_constants_from_files(

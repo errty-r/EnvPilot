@@ -538,6 +538,7 @@ pub fn scan_any(
     source_text: &str,
     source_type: SourceType,
     csharp_constants: &BTreeMap<String, String>,
+    csharp_options: &languages::CsharpOptions,
 ) -> CodeScan {
     match std::path::Path::new(file)
         .extension()
@@ -548,7 +549,12 @@ pub fn scan_any(
         Some("py") => languages::scan_python(file, source_text),
         Some("go") => languages::scan_go(file, source_text),
         Some("rs") => languages::scan_rust(file, source_text),
-        Some("cs") => languages::scan_csharp_with_constants(file, source_text, csharp_constants),
+        Some("cs") => languages::scan_csharp_with_metadata(
+            file,
+            source_text,
+            csharp_constants,
+            csharp_options,
+        ),
         Some("php") => languages::scan_php(file, source_text),
         Some("rb") => languages::scan_ruby(file, source_text),
         Some("java") | Some("kt") => languages::scan_jvm(file, source_text),

@@ -101,6 +101,23 @@ impl Ctx {
         }
 
         // --- Dynamic access note --------------------------------------------------
+        let unresolved = self.code.unknown_sections.clone();
+        for item in &unresolved {
+            self.push(
+                "unresolved-config",
+                Severity::Info,
+                None,
+                Some(&item.file),
+                Some(item.line),
+                Some(item.column),
+                Some(&item.source),
+                format!(
+                    "Configuration access could not be resolved statically ({})",
+                    item.source
+                ),
+                Some("Use a literal section/key or annotate the variable so EnvPilot can map it"),
+            );
+        }
         let dynamic_refs = self.code.dynamic.clone();
         for d in &dynamic_refs {
             self.push(
